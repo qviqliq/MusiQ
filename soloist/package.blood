@@ -2,11 +2,11 @@
 /// song keys. It is fetched from Spotify, never handed on by us.
 Package {
     name: "soloist"
-    entry: "soloist.fake.main"
     test_caps: [.Clock, .Fs, .Process, .Stdio]
     deps: [Dep { name: "librespot", allow_ffi: true }]
     ffi: Ffi {
         symbols: ["so_*"]
         macos: Link { c_sources: ["mac/run.c"], c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra"], frameworks: [] }
+        windows: Link { c_sources: ["win/run.c"], c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra"], libs: ["wintrust", "crypt32"] }
     }
 }

@@ -1,5 +1,8 @@
 // A pretended Soloist: the same words on the command line, in its folder, in its log and on its WebSocket, as Spotify's
 // docs and the real program's `--help` give them. SOLO in the environment is its manner for a test.
+#ifdef _WIN32
+#include "win_part.h"
+#else
 #include <CommonCrypto/CommonDigest.h>
 #include <arpa/inet.h>
 #include <signal.h>
@@ -14,6 +17,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <fcntl.h>
+#endif
 
 #ifndef BUILD
 #define BUILD (time(NULL) / 86400 * 86400)
@@ -25,6 +29,9 @@ static volatile sig_atomic_t over;
 static void bye(int s) { (void)s; if (strcmp(manner, "deaf")) over = 1; }
 static const char *file(const char *name) { static char p[2048]; snprintf(p, sizeof p, "%s/%s", data, name); return p; }
 static void put(const char *name, const char *text) { FILE *f = fopen(file(name), "w"); if (!f) exit(1); fputs(text, f); fclose(f); }
+#ifdef _WIN32
+static BOOL WINAPI told_to_end(DWORD w) { (void)w; bye(0); return TRUE; }
+#endif
 static int is(const char *m) { return !strcmp(manner, m); }
 
 static void say(const char *t) {
@@ -45,7 +52,7 @@ static void state(void) {
 static int has(const char *m, const char *w) { return strstr(m, w) != NULL; }
 static int number(const char *m, const char *name) { const char *p = strstr(m, name); return p ? atoi(p + strlen(name)) : -1; }
 static void heard(const char *m) {
-    FILE *f = fopen(file("heard"), "a"); fprintf(f, "%s\n", m); fclose(f);
+    FILE *f = fopen(file("heard"), "ab"); fprintf(f, "%s\n", m); fclose(f);
     if (!in) { say("{\"type\":\"error\",\"message\":\"command requires authentication\"}"); return; }
     const char *u = strstr(m, "\"uri\":\"");
     if (has(m, "\"play\"")) {
@@ -105,6 +112,9 @@ static void greet(int s) {
 }
 
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    WSADATA ws; WSAStartup(0x202, &ws); SetConsoleCtrlHandler(told_to_end, TRUE);
+#endif
     manner = getenv("SOLO"); if (!manner) manner = "";
     if (argc > 1 && !strcmp(argv[1], "--version")) { long b = BUILD; printf("soloist 9.9.9 build %ld (20260101) (gfake) (macos/aarch64)\n", b); return 0; }
     for (int i = 1; i + 1 < argc; i++) if (!strcmp(argv[i], "--data-dir")) snprintf(data, sizeof data, "%s", argv[i + 1]);

@@ -317,6 +317,8 @@ priv fn Deck.obey(mut d: Deck, o: Order, ring: std.sync.Mutex<Ring>, errands: st
             }
             d.heard_ticket = ticket
             d.base = from_ms * 441 / 10
+            // One that was still on its way is no longer waited for.
+            d.want = .None
             if !song.is_empty() || uri.starts_with("file:") { d.begin(w, song, ring, told) } else {
                 d.want = .Some(w)
                 d.ask(uri, errands)
@@ -621,7 +623,7 @@ pub fn Deck.turn(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
         librespot.Journal.note("+ the speaker does not start")
         d.playing = false
         d.opening = 0
-        let _ = told.try_send(.Failed { ticket: d.heard_ticket, why: "The Mac's sound output doesn't start", passing: true, refused: .No })
+        let _ = told.try_send(.Failed { ticket: d.heard_ticket, why: "The PC's sound output doesn't start", passing: true, refused: .No })
     }
     if d.opening > 0 && heard > 0 {
         let by = std.sys.Clock.now() - heard * 1_000_000 / 441 * 10
@@ -630,7 +632,7 @@ pub fn Deck.turn(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
     }
     if (gone || error != 0) && d.playing && d.started {
         d.playing = false
-        let _ = told.try_send(if gone { .Unplugged } else { .Failed { ticket: d.heard_ticket, why: "The Mac has no speaker to play on (error $error)", passing: true, refused: .No } })
+        let _ = told.try_send(if gone { .Unplugged } else { .Failed { ticket: d.heard_ticket, why: "The PC has no speaker to play on (error $error)", passing: true, refused: .No } })
     }
     if d.follows is .Some((at, ticket)) && heard >= at {
         d.follows = .None

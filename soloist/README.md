@@ -39,3 +39,12 @@ What it can not do, for lack of a word in Spotify's interface: remove or move so
 It says which quality plays.
 
 `fake/test.sh` tests all this against a pretended Soloist, in about two minutes, without a sound or an account.
+
+## On Windows
+
+- **The program** is `soloist.exe` out of Spotify's zip; it runs only if Windows trusts its signature and that is Spotify AB's.
+- **The key** is written to `setup-api-key` through a pipe, and kept with the sign-in, encrypted for the account (`DPAPI`).
+- **It ends with us** by a job object, however we end; asked to stop, it gets Ctrl+C.
+- **Its sound** is taken by process loopback (`sound/win/tap.c`): Windows hands it out after the program's volume, so that is
+  turned down to 0.0001 and the samples up again. If MusiQ is killed outright, Windows remembers that volume until the next start.
+- `soloist/fake/test-windows.sh` runs it all against a pretended Soloist, from Git Bash.

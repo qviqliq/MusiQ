@@ -1,0 +1,4 @@
+/// `librespot.fake` from the command line, for the pretended Spotify. A package of its own, as only a program that nothing builds on is given the whole machine.
+namespace spot_fake_cli
+
+pub fn main() -> u8 { provide { std.sys.Host, librespot.MacCalls } { librespot.fake.run(std.os.args()) } }

@@ -1,0 +1,91 @@
+/// Liquid glass. The toolkit does not blur on Windows what lies behind a panel, and unblurred it would show through the
+/// words. So panels are matt: they show the light of the song's cover, which runs through the whole window, each its own
+/// part of it. It stays dark enough for the grey text on it (4.5 to 1).
+namespace bloodify
+
+/// Whether panels are glass: only with colours to show.
+fn State.is_glass(s: State) -> bool { s.tones.len() == 3 }
+
+/// The three colours of the light, from the cover of the song that plays; none without glass.
+pub fn Look.tones(look: Look, s: State) -> Vec<u32> {
+    if !s.glass { return [] }
+    let url: str = if s.song_now() is .Some(n) { n.cover.clone() } else { "" }
+    let out: Vec<u32> = []
+    for t in look.covers.tokens(url) { if t.name != "--cover-dark" && out.len() < 3 && t.value.starts_with("#") { out.push(rgb_of(t.value)) } }
+    if out.len() == 3 { out } else { [0xe0122f, 0x7a1fa0, 0x2a3fb0] }
+}
+
+/// `#ff8040`
+fn rgb_of(hex: str) -> u32 { (std.num.parse_u64_radix(hex[1..hex.len()], 16) ?? 0).to_u32() }
+
+fn part(rgb: u32, at: u32) -> f32 { ((rgb >> at) & 255).to_f32() / 255.0 }
+
+fn to8(x: f32) -> u32 { (std.f32.clamp(x, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+/// The light at a place, both 0 to 1 over the window, no brighter than `most` (as light, 0 to 1).
+fn State.light_at(s: State, x: f32, y: f32, most: f32) -> ui.Color { ink(s.light_rgb(x, y, most)) }
+fn State.light_rgb(s: State, x: f32, y: f32, most: f32) -> u32 {
+    let sum: [f32; 3] = [0.012, 0.009, 0.010]
+    let all: f32 = 0.22
+    let spots: [(f32, f32); 3] = [(0.08, 0.2), (0.95, 0.35), (0.42, 1.05)]
+    for i in 0..3u64 {
+        let (dx, dy) = (x - spots[i].0, y - spots[i].1)
+        let w = std.f32.exp((dx * dx + dy * dy) * -4.5)
+        all += w
+        for k in 0..3u64 { sum[k] += part(s.tones[i], 16 - k.to_u32() * 8) * w }
+    }
+    let c: [f32; 3] = [sum[0] / all, sum[1] / all, sum[2] / all]
+    let bright = 0.2126 * std.f32.pow(c[0], 2.2) + 0.7152 * std.f32.pow(c[1], 2.2) + 0.0722 * std.f32.pow(c[2], 2.2)
+    let k = if bright > most { std.f32.pow(most / bright, 1.0 / 2.2) } else { 1.0 }
+    to8(c[0] * k) * 65536 + to8(c[1] * k) * 256 + to8(c[2] * k)
+}
+
+/// How bright the light in a pane is at most, and what lies between the panes: with the sheen on it red names stay at 4.5 to 1.
+const PANE_LIGHT: f32 = 0.009
+const GROUND_LIGHT: f32 = 0.0025
+
+fn State.light_in(s: State, x: f32, y: f32) -> ui.Color { s.light_at(x / std.f32.max(s.w, 1.0), y / std.f32.max(s.h, 1.0), PANE_LIGHT) }
+
+/// The light in the part of the window that starts at `x`, `y`: thin rows, each running from colour to colour. (Triangles
+/// would do, but the toolkit softens their edges, and the seams show.)
+fn draw_light(mut v: ui.View<Msg>, s: State, x: f32, y: f32, w: f32, h: f32) {
+    let step: f32 = 12.0
+    let rows = std.f32.ceil(h / step).to_u64()
+    let parts = std.num.max(std.f32.ceil(w / 330.0).to_u64(), 1)
+    let wide = w / parts.to_f32()
+    v.col("light", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.light_in(x + w * 0.5, y + h * 0.5)) }) }) { v =>
+        for j in 0..rows {
+            let at = y + (j.to_f32() + 0.5) * step
+            v.row_ix(j, ui.Box { h: px(std.f32.min(step, h - j.to_f32() * step)) }) { v =>
+                for i in 0..parts {
+                    let left = x + i.to_f32() * wide
+                    v.row_ix(i, ui.Box { w: px(wide), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: s.light_in(left, at), to: s.light_in(left + wide, at) }) }) }) { _v => {} }
+                }
+            }
+        }
+    }
+}
+
+/// A pane that fills its parent: the light, and an edge that catches it.
+fn draw_pane(mut v: ui.View<Msg>, s: State, x: f32, y: f32, w: f32, h: f32, radius: f32) {
+    v.stack("pane", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radius, squircle: true, clip_children: true }) }) { v =>
+        v.decorative()
+        draw_light(mut v, s, x, y, w, h)
+        v.rect("sheen", ui.Box { h: .Fill, style: v.style(ui.Style { radius, squircle: true, gradient: .Some(ui.Gradient { from: white(0.07), to: white(0.0), vertical: true }) }) })
+        v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { radius, squircle: true, border_w: 1.0, border: .Some(white(0.30)) }) })
+    }
+}
+
+/// Behind the whole window, with a pane under the sidebar, the bar and the panel at the right.
+fn draw_ground(mut v: ui.View<Msg>, s: State) {
+    v.stack("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.light_at(0.5, 0.5, GROUND_LIGHT)) }) }) { v =>
+        v.decorative()
+        let high = s.h - BAR_H - 6.0
+        let panes: [(f32, f32, f32, f32); 3] = [(6.0, 6.0, s.side_w() - 12.0, high), (s.w - s.right_w() + 6.0, 6.0, s.right_w() - 12.0, high), (6.0, s.h - BAR_H + 6.0, s.w - 12.0, BAR_H - 12.0)]
+        for i in 0..3u64 {
+            let (x, y, w, h) = panes[i]
+            if w <= 0.0 { continue }
+            v.col_ix(i, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { v => draw_pane(mut v, s, x, y, w, h, 16.0) }
+        }
+    }
+}

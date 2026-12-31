@@ -19,6 +19,7 @@ Five kinds of threads, which talk through channels only:
 A change shows at once and is sent after. If Spotify refuses it, it is taken back here too (`model/library.blood`).
 
 `mac/bloodify.m` is what only macOS offers: media keys and Now Playing, the menu bar, choosing a folder, moving the window, textures.
+On Windows `win/bloodify.c` does the same, and `win/now.c` tells Windows what plays and takes its media keys, and `win/tray.c` is the sign beside the clock with its menu (`tray.blood`). `build.ps1` builds `out\MusiQ`.
 
 ## Where it keeps things
 

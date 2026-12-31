@@ -1,4 +1,4 @@
-/// The visuals' thread: hears what is heard, draws the next picture onto a texture of its own, and hands it to the window.
+/// The visuals' thread: hears what is heard, draws the next picture and hands its pixels to the window.
 /// It rests while nobody sees it, and draws smaller when the GPU can't keep up.
 namespace bloodify
 
@@ -12,9 +12,8 @@ pub enum ToScreen {
     Quit
 }
 
-/// The finished picture. `n` counts them.
-@derive(Copy)
-pub struct Frame { pub texture: u64 = 0, pub n: u64 = 0, pub gpu_ms: f64 = 0.0, pub w: u64 = 0, pub h: u64 = 0 }
+/// The finished picture, as `visuals.d3d.Stage.pixels` gives it; empty while there is none. `n` counts them.
+pub struct Frame { pub pixels: Vec<u8> = [], pub n: u64 = 0, pub gpu_ms: f64 = 0.0, pub w: u64 = 0, pub h: u64 = 0 }
 
 pub struct Own { pub id: str, pub source: str, pub at: i64 }
 
@@ -79,11 +78,11 @@ pub fn dressed(v: visuals.Visual, set: Vec<shader.Setting>, tokens: Vec<shader.S
 }
 
 /// `at` is the place in the sound that is drawn, in frames; `heard` is how far the ear is.
-priv struct Hand { ear: Vec<visuals.Ear>, turn: u64, heard: u64, at: f64 = 0.0, part: Vec<f32> }
+struct Hand { ear: Vec<visuals.Ear>, turn: u64, heard: u64, at: f64 = 0.0, part: Vec<f32> }
 
 /// Hears on, up to what sounds now. The speaker tells its place in leaps, most of all around a pause, so what is drawn glides
 /// after it: `step` seconds at `speed`, a little faster or slower where it is off. A step of 0 is for a picture nobody sees.
-priv fn Hand.listen(mut h: Hand, was: Now, t: u64, ring: std.sync.Mutex<Ring>, step: f64, speed: f64) {
+fn Hand.listen(mut h: Hand, was: Now, t: u64, ring: std.sync.Mutex<Ring>, step: f64, speed: f64) {
     let is = (was.heard + was.since(t) * 441 / 10_000_000).to_f64()
     if was.turn != h.turn {
         h.at = is
@@ -115,9 +114,9 @@ priv fn Hand.listen(mut h: Hand, was: Now, t: u64, ring: std.sync.Mutex<Ring>, s
     h.heard = now.heard
 }
 
-priv fn clear_stage(mut stage: Vec<visuals.metal.Stage>) needs { visuals.metal.Mtl } {
+priv fn clear_stage(mut stage: Vec<visuals.d3d.Stage>) needs { visuals.d3d.Gpu } {
     let old = std.mem.replace(mut stage, [])
-    for s in move old { visuals.metal.Stage.close(move s) }
+    for s in move old { visuals.d3d.Stage.close(move s) }
 }
 
 /// The most that one picture may take of the GPU. Nothing else is drawn meanwhile, on no window: on a screen with 180 frames
@@ -133,7 +132,7 @@ const CRISP_LEAST: u64 = 0
 /// Where the soft ones begin; what the first pictures took says soon whether that was too much.
 const SOFT_FIRST: u64 = 2
 
-pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Channel<News>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, wake: () -> ()) needs { visuals.metal.Mtl, MacAny, std.sys.Clock, std.sys.Fs } {
+pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Channel<News>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, wake: () -> ()) needs { visuals.d3d.Gpu, MacAny, std.sys.Clock, std.sys.Fs } {
     // Read when it is first looked at.
     let owns: Vec<Own> = []
     let tell = false
@@ -147,10 +146,10 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
     let size: (u64, u64) = (0, 0)
     let on = false
     let hand = Hand { ear: [], turn: 0, heard: 0, part: [] }
-    let stage: Vec<visuals.metal.Stage> = []
+    let stage: Vec<visuals.d3d.Stage> = []
     let visual: Vec<visuals.Visual> = []
-    // Three the window shows, then the same three to draw on.
-    let textures: Vec<u64> = []
+    // The next picture is read into this one, and changes places with the one that the window has.
+    let pixels: Vec<u8> = []
     let scale: u64 = SOFT_FIRST
     // How many sixtieths of a second there are from one picture to the next.
     let every: u64 = 1
@@ -201,8 +200,7 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
                     on = false
                     clear_stage(mut stage)
                     frame.with { mut f => f = Frame { n: f.n + 1 } }
-                    for k in textures { MacAny.texture_free(k) }
-                    textures = []
+                    pixels = []
                     size = (0, 0)
                     // Nothing of it stays while nobody looks.
                     hand = Hand { ear: [], turn: 0, heard: 0, part: [] }
@@ -264,7 +262,7 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
                 let _ = news.try_send(.LookTrouble(""))
             } catch {
                 visuals.Problem { line, what, .. } => { let _ = news.try_send(.LookTrouble(if line > 0 { "Line $line: $what" } else { what })) }
-                visuals.metal.NoStage { why } => { let _ = news.try_send(.LookTrouble(why)) }
+                visuals.d3d.NoStage { why } => { let _ = news.try_send(.LookTrouble(why)) }
             }
             // With none before it, one that surely works stands in; without even that there is nothing to try again and again.
             if visual.is_empty() {
@@ -287,30 +285,20 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
         if stage.is_empty() || stage[0].width != w || stage[0].height != h {
             try {
                 if stage.is_empty() {
-                    let s = visuals.metal.Stage.open(visual[0], w, h)?
+                    let s = visuals.d3d.Stage.open(visual[0], w, h)?
                     s.limit = 0.05
                     stage = [s]
                 } else {
                     // What was drawn so far comes along: Melt paints on it, and would begin in the dark again.
                     stage[0].resize(w, h)?
                 }
-            } catch { visuals.metal.NoStage { why } => {
+            } catch { visuals.d3d.NoStage { why } => {
                 let _ = news.try_send(.LookTrouble(why))
                 wake()
                 visual = []
                 drawn += 1
                 continue
             } }
-            let made: [u64; 6] = [0; 6]
-            if MacAny.textures(w, h, mut made) == 0 {
-                clear_stage(mut stage)
-                continue
-            }
-            let old = textures
-            textures = [x for x in made]
-            // The window may still show the last of them: it has its own hold on it.
-            frame.with { mut f => f = Frame { n: f.n } }
-            for k in old { MacAny.texture_free(k) }
         }
         let step = std.f64.min((t - ticked).to_f64() / 1.0e9, 0.1)
         ticked = t
@@ -329,13 +317,19 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
                 stale = false
             }
             let params = visual[0].pack(given, tokens, s)?
-            let k = textures[drawn % 3]
-            let took = stage[0].draw(hand.ear[0], params, clock.to_f32(), .Some(visuals.metal.Thing.from_raw(textures[drawn % 3 + 3])))?
+            let took = stage[0].draw(hand.ear[0], params, clock.to_f32())?
+            stage[0].pixels(mut pixels)
             drawn += 1
             of_this += 1
             if drawn % 30 == 0 { bad = 0 }
             let (w, h) = (stage[0].width, stage[0].height)
-            frame.with { mut f => f = Frame { texture: k, n: f.n + 1, gpu_ms: took * 1000.0, w, h } }
+            frame.with { mut f =>
+                std.mem.swap(mut f.pixels, mut pixels)
+                f.n += 1
+                f.gpu_ms = took * 1000.0
+                f.w = w
+                f.h = h
+            }
             wake()
             // Soon after its start, and now and then: is there time for more pixels, or for fewer only?
             if of_this == 8 || of_this % 45 == 20 {
@@ -361,7 +355,7 @@ pub fn screen_on(dir: str, inbox: std.sync.Channel<ToScreen>, news: std.sync.Cha
                 visual = []
                 wake()
             }
-            visuals.metal.NoStage { why } => {
+            visuals.d3d.NoStage { why } => {
                 // Too slow at this size: smaller. Another program may hold the GPU for a moment, so it is tried again a few
                 // times before it is said to be too much. Ours are known to work, so they wait for as long as it takes.
                 bad += 1

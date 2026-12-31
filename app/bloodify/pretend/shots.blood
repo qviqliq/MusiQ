@@ -51,10 +51,11 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
         if args.is_empty() { return 2 }
         let dir = args[0]
         let only = args.slice(1, args.len())
-        let sh = ui.Window.open(1280.0, 820.0, "Bloodify", .Dark, .Headless { scale: if std.sys.Env.var("ONE") is .Some(_) { .Scale1x } else { .Retina2x } })
+        let sh = ui.Window.open(1280.0, 820.0, "MusiQ", .Dark, .Headless { scale: if std.sys.Env.var("ONE") is .Some(_) { .Scale1x } else { .Retina2x } })
         if !sh.is_open() { return 2 }
         defer sh.close()
-        let kind: Type = match std.sys.Env.var("TYPE") ?? "" { "a" => .System, "b" => .Geist, "c" => .Serif, _ => .SerifGeist }
+        let tongue: Lang = if std.sys.Env.var("TONGUE") is .Some(x) { Lang.of(x) } else { .English }
+        let kind: Type = match std.sys.Env.var("TYPE") ?? "" { "a" => .System, "b" => .Geist, "c" => .Serif, _ => tongue.type_() }
         set_type(mut sh, kind, "app/bloodify/fonts")
         let mut_scale: f32 = if std.sys.Env.var("ONE") is .Some(_) { 1.0 } else { 2.0 }
         let look = Look { covers: Covers.new(), visual: ui.ImageId.none(), level: 0.0, title: kind.title_scale() }
@@ -71,6 +72,8 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
         for name in pics {
             if !only.is_empty() && !only.contains(name) { continue }
             let s = base.clone()
+            s.lang = tongue
+            s.glass = std.sys.Env.var("GLASS") is .Some(_)
             pretend_screen(mut s, name)
             // How wide the panel at the right is.
             let right = std.num.parse_u64(std.sys.Env.var("RIGHT") ?? "") ?? 0
@@ -99,6 +102,9 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
                 } catch { _ => std.sys.Stdio.eprintln("no picture of a visual") }
             }
             if s.w != 1280.0 && std.sys.Env.var("ZOOM") is .None { sh.set_logical_size(s.w.to_u32(), s.h.to_u32()) }
+            s.tones = look.tones(s)
+            if std.sys.Env.var("COLUMNS_ON") is .Some(_) { s.columns = [std.f32.clamp(0.72 - i.to_f32() / 64.0 * 0.45 + std.f32.sin(i.to_f32() * 1.7) * 0.2, 0.0, 1.0) for i in 0u64..64] }
+            if std.sys.Env.var("TO_TRAY") is .Some(_) { s.to_tray = true }
             shot(mut sh, mut look, s, "$dir/$name.png")
             if s.w != 1280.0 && std.sys.Env.var("ZOOM") is .None { sh.set_logical_size(1280, 820) }
         }

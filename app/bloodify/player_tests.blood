@@ -160,3 +160,16 @@ test "a song made ready ahead waits without a sound, and plays from its place in
         b.end()
     }
 }
+
+test "a file plays although a song of Spotify's was still being opened" {
+    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+        counting("w.wav", 44_100, 0, 7)?
+        let b = bench()
+        b.say(.Play { ticket: 1, uri: "spotify:track:slow", from_ms: 0, paused: false })
+        b.run(50)
+        b.say(.Play { ticket: 2, uri: "file:$T/w.wav", from_ms: 0, paused: false })
+        b.run(200)
+        assert b.now.ticket == 2 && b.now.playing && b.now.ms > 0
+        b.end()
+    }
+}

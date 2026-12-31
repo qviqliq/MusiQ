@@ -1,4 +1,4 @@
-/// Bloodify, put together: the window on this thread, the player, the library, the visuals, pictures and files on theirs.
+/// MusiQ, put together: the window on this thread, the player, the library, the visuals, pictures and files on theirs.
 namespace bloodify
 
 /// How it is run. The app itself uses the plain one; the others are for tests without a window or a sound.
@@ -28,15 +28,21 @@ pub struct Mode {
     pub h: f32 = 820.0
 }
 
+/// Whether the system moves the line and the clock of the song by itself. On Windows the window draws them.
+const LAYERS: bool = false
+
 struct Dirs { state: str, cache: str, visuals: str, covers: str, fonts: str, made_up: str }
 
+/// Where MusiQ keeps what is its own.
+priv fn own_folder() -> str needs { std.sys.Env } { "${(std.sys.Env.var("LOCALAPPDATA") ?? "C:/Temp").replace("\\", "/")}/MusiQ" }
+
 priv fn dirs(m: Mode) -> Dirs needs { std.sys.Env, std.sys.Fs, MacWindow } {
-    let home = std.sys.Env.var("HOME") ?? "/tmp"
-    let (state, cache) = if m.home.is_empty() { ("$home/Library/Application Support/Bloodify", "$home/Library/Caches/Bloodify") } else { (m.home.clone(), "${m.home}/cache") }
+    let home = own_folder()
+    let (state, cache) = if m.home.is_empty() { ("$home", "$home/cache") } else { (m.home.clone(), "${m.home}/cache") }
     let b: [u8; 1024] = [0; 1024]
     let n = MacWindow.resources(mut b)
     let res = std.text.from_utf8_lossy(b[0..n])
-    let d = Dirs { visuals: "$state/Visuals", covers: "$cache/covers", fonts: if res.is_empty() { "app/bloodify/fonts" } else { "$res/fonts" }, made_up: "app/bloodify/pretend/covers", state, cache }
+    let d = Dirs { visuals: "$state/Visuals", covers: "$cache/covers", fonts: if res.is_empty() { "app/bloodify/fonts" } else { "$res/fonts" }, made_up: if res.is_empty() { "app/bloodify/pretend/covers" } else { "$res/covers" }, state, cache }
     for x in [d.visuals.clone(), d.covers.clone()] { std.sys.Fs.make_dir_all(x) ?? {} }
     d
 }
@@ -67,6 +73,7 @@ struct Lines {
     /// What Now Playing shows: the playing and whether it runs.
     shown: (u64, bool, u32)
     shown_uri: str = ""
+    tray: (str, i32)
     shown_at: i64 = 0
     shown_since: u64 = 0
     /// Much came in, and what it was made from is free again.
@@ -76,7 +83,7 @@ struct Lines {
 }
 
 /// `each` is called in every round with the milliseconds since the start and answers whether to go on; tests use it.
-pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { librespot.World, librespot.MacCalls, soloist.Mac, std.sys.Process, MacAny, MacWindow, ui.WindowHost, ui.MacUnsafeHost, visuals.metal.Mtl, sound.Mac, std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { librespot.World, librespot.MacCalls, soloist.Mac, std.sys.Process, MacAny, MacWindow, ui.WindowHost, visuals.d3d.Gpu, sound.Mac, std.tasks.Tasks, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let began = std.sys.Clock.now()
     let d = dirs(mode)
     let news: std.sync.Channel<News> = std.sync.Channel.unbounded()
@@ -117,15 +124,15 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         let t2 = fork { if mode.pretend { pretend_on(library, news) { MacAny.wake() } } else { library_on(mode.config.clone(), first, library, news, deck, { url => if quiet { std.sys.Fs.write_atomic("${d.state}/browse", url) ?? {} } else { MacAny.browse(url) } }) { MacAny.wake() } } }
         let t3 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { MacAny.wake() } } }
         let t4 = fork { provide { std.tasks.PoolTasks } { work_on(d.covers, d.made_up, chores, painted, news) { MacAny.wake() } } }
-        let t5 = fork { solo_on(quiet, soloist.Config { folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "Bloodify Soloist test" } else { "Bloodify Soloist" }, testing: quiet }, solo, news, told, now, ring) { MacAny.wake() } }
-        let t7 = fork { provide { visuals.metal.Mtl } { screen_on(d.visuals, screen, news, now, ring, frame) { MacAny.wake() } } }
+        let t5 = fork { solo_on(quiet, soloist.Config { folder: "${d.state}/soloist", cache: "${d.cache}/soloist", entry: if quiet { "MusiQ Soloist test" } else { "MusiQ Soloist" }, testing: quiet }, solo, news, told, now, ring) { MacAny.wake() } }
+        let t7 = fork { provide { visuals.d3d.Gpu } { screen_on(d.visuals, screen, news, now, ring, frame) { MacAny.wake() } } }
 
         if s.place is .List(u) { let _ = library.try_send(.Ask(.List(u.clone()))) }
         s.tell_volume()
         s.tell_eq()
         let _ = chores.try_send(.Files(.Folders(s.folders.clone())))
 
-        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, frame, each)
+        out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, ring, frame, each)
 
         s.ended(d.state)
         // Nobody waits for the network when the person has said goodbye.
@@ -149,16 +156,16 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
 
 priv fn window_loop(
     mode: Mode, d: Dirs, mut s: State, began: u64, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, deck: std.sync.Channel<ToPlayer>, late: std.sync.Channel<ToPlayer>, library: std.sync.Channel<ToLibrary>, chores: std.sync.Channel<Chore>,
-    painted: std.sync.Channel<Painted>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, frame: std.sync.Mutex<Frame>, each: (u64, State) -> bool,
-) -> u8 needs { MacAny, MacWindow, ui.WindowHost, ui.MacUnsafeHost, std.sys.Clock, std.sys.Stdio } {
+    painted: std.sync.Channel<Painted>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, each: (u64, State) -> bool,
+) -> u8 needs { MacAny, MacWindow, ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
     let bare = mode.quiet && !mode.window
     MacWindow.before()
     let r = if bare { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
     defer r.close()
-    let kind: Type = .SerifGeist
+    let kind: Type = s.lang.type_()
     let look = Look { covers: Covers.new(), visual: ui.ImageId.none(), level: 0.0, title: kind.title_scale() }
     defer look.close()
-    let l = Lines { line: (0, 0, 0), line_at: (0, 0), hands: Hands.new(), keeper: Keeper.new(s), size: (0, 0), shown: (0, false, 0) }
+    let l = Lines { line: (0, 0, 0), line_at: (0, 0), hands: Hands.new(), keeper: Keeper.new(s), size: (0, 0), shown: (0, false, 0), tray: ("", 0) }
     let dressed = false
     let turns: u64 = 0
     let script: u64 = 0
@@ -167,6 +174,7 @@ priv fn window_loop(
     let owed = false
     let pulled = false
     let ticked = false
+    let dancers = Dancers.new()
     let zoomed: f32 = 1.0
     let followed = false
     let base: (u64, f64, u64) = (0, 0.0, 0)
@@ -194,6 +202,11 @@ priv fn window_loop(
             if look.fade >= 1.0 { look.fade_since = 0 }
             r.invalidate(ui.app.MAIN)
         }
+        let tones = look.tones(s)
+        if tones != s.tones {
+            s.tones = tones
+            r.invalidate(ui.app.MAIN)
+        }
         look.covers.scale = s.scale * s.zoom
         look.k = s.scale * s.zoom
         // The window has to be there for it.
@@ -202,9 +215,15 @@ priv fn window_loop(
             let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.set_ui_scale((s.zoom * 1000.0 + 0.5).to_u64()) }
             r.invalidate(ui.app.MAIN)
         }
+        if s.lang.type_() != kind && dressed && r.is_open(ui.app.MAIN) {
+            kind = s.lang.type_()
+            look.title = kind.title_scale()
+            let _ = r.with_window(ui.app.MAIN) { mut w => set_type(mut w, kind, d.fonts) }
+            r.invalidate(ui.app.MAIN)
+        }
         s.today_ms = std.time.wall_ns() / 1_000_000
         s.hour = if (try std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })).ok() is .Some(z) { z.time.hour.to_u64() } else { 20 }
-        let line = s.line_of_mac(bare || mode.hidden)
+        let line = s.line_of_mac(!LAYERS || bare || mode.hidden)
         let line_new = line != look.apart
         if line_new {
             MacWindow.line(line | look.apart, s.play.at_ms.to_f64(), s.total().to_f64(), 0.0, s.zoom.to_f64(), std.bytes.of_str("${d.fonts}/geist-regular.ttf"))
@@ -212,12 +231,15 @@ priv fn window_loop(
             r.invalidate(ui.app.MAIN)
         }
         // Without a window nobody else asks for a look at the song.
-        let ticking = bare && s.play.on && !s.play.loading && !s.stage && !mode.hidden && MacAny.visible() != 0
+        let ticking = (bare || !LAYERS) && s.play.on && !s.play.loading && !s.stage && !mode.hidden && MacAny.visible() != 0
         if look.wide_since > 0 {
             look.wide = std.f32.min(((t - look.wide_since) / 1_000_000).to_f32() / 220.0, 1.0)
             if look.wide >= 1.0 { look.wide_since = 0 }
             r.invalidate(ui.app.MAIN)
         }
+        // They dance only where they are seen, and not for who wants a window that keeps still.
+        if dancers.turn(ticking && !(s.who is .Out | .Waiting) && MacWindow.still() == 0, n, t, ring, mut s.columns) { r.invalidate(ui.app.MAIN) }
+        let dancing = !s.columns.is_empty() && !s.stage && MacAny.visible() != 0
         let fading = look.fade_since > 0 || look.wide_since > 0
         let scripted = script < mode.script.len()
         // The first round doesn't wait: the window is dressed after it.
@@ -225,12 +247,13 @@ priv fn window_loop(
         let on_ = r.next(
             mut s,
             { s, mut sh =>
-                sh.window_with(ui.app.MAIN, "Bloodify", ui.app.WindowSpec { kind: .Standard { initial_size: ui.app.Size.new(mode.w, mode.h), min: .Some(ui.app.Size.new(960.0, 620.0)), visible: !mode.window }, capacity: 1024 })
+                sh.window_with(ui.app.MAIN, "MusiQ", ui.app.WindowSpec { kind: .Standard { initial_size: ui.Size.new(mode.w, mode.h), min: .Some(ui.Size.new(960.0, 620.0)), visible: !mode.window }, capacity: 1024 })
                 sh.on_change { i => .Resized { w: i.w, h: i.h, focused: i.focused, scale: i.scale } }
                 if scripted { sh.every("script", std.time.millis(mode.beat.to_i64()), .Nothing) }
                 if s.solo.open && (s.solo.state is .Unpaired) { sh.every("pair", std.time.seconds(1), .SoloWaited) }
                 if fading { sh.every("fade", std.time.millis(8), .Nothing) }
                 if s.play.loading { sh.every("load", std.time.seconds(1), .Waited) }
+                if dancing { sh.every("dance", std.time.millis(DANCE_MS), .Tick) }
                 if ticking { sh.every("clock", std.time.millis(if bare { 250 } else { 125 }), .Tick) }
             },
             { _id, s, mut v => draw(mut v, look, s) },
@@ -392,8 +415,8 @@ priv fn window_loop(
         // The visual's newest picture
         if s.stage {
             let new = frame.with { mut f =>
-                if f.n != l.seen_frame && f.texture != 0 {
-                    let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.bind_external(slot, .MetalTexture, f.texture, true) }
+                if f.n != l.seen_frame && f.pixels.len() > 0 {
+                    let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.upload_external(slot, f.pixels, f.w, f.h, .Bgra8) }
                     l.seen_frame = f.n
                     true
                 } else { false }
@@ -414,7 +437,14 @@ priv fn window_loop(
             // Whoever began last plays: Bloodify inside Pi Roam pauses, and we do when it begins.
             if l.busy && !mode.quiet { MacWindow.playing() }
         }
-        if !mode.quiet { l.tell_mac(s, chores, t) }
+        if !mode.quiet {
+            l.tell_mac(s, chores, t)
+            let tray = s.tray()
+            if tray != l.tray {
+                MacWindow.tray(tray.0, tray.1)
+                l.tray = tray
+            }
+        }
         l.keeper.turn(s, d.state, chores, t)
         if l.keeper.is_quiet(t) && l.forgetter.turn(mut s) is .Some((lists, songs)) {
             let _ = library.try_send(.Forget { lists, songs })
@@ -427,7 +457,7 @@ priv fn window_loop(
         }
         // Nothing is drawn for a window that nobody sees; it is drawn once when it is seen again.
         // The clock's wish is only heard when the window is drawn.
-        let wants_ticks = bare && s.play.on && !s.play.loading && !s.stage && !mode.hidden && MacAny.visible() != 0
+        let wants_ticks = (bare || !LAYERS) && s.play.on && !s.play.loading && !s.stage && !mode.hidden && MacAny.visible() != 0
         if wants_ticks != ticked {
             ticked = wants_ticks
             r.invalidate(ui.app.MAIN)
@@ -447,7 +477,7 @@ priv fn window_loop(
             if mode.from_ms > 0 && base.0 == 0 && (std.sys.Clock.now() - began) / 1_000_000 > mode.from_ms { base = (std.sys.Clock.now(), MacWindow.cpu(), turns) }
             if mode.until_ms > 0 && (std.sys.Clock.now() - began) / 1_000_000 > mode.until_ms {
                 let _ = r.with_window(ui.app.MAIN) { mut w => if !mode.shot.is_empty() { let _ = w.screenshot(mode.shot) } }
-                let f = frame.with { mut f => f }
+                let f = frame.with { mut f => Frame { n: f.n, w: f.w, h: f.h, gpu_ms: f.gpu_ms } }
                 std.sys.Stdio.eprintln("song ${if s.song_now() is .Some(x) { x.name.clone() } else { "-" }} at ${s.play.at_ms} ms, on ${s.play.on}, started after ${s.took_ms} ms; $turns turns; pictures ${f.n}, ${f.w}x${f.h}, ${f.gpu_ms.to_f32()} ms; memory ${MacWindow.memory().to_u64()} MB, cpu ${(MacWindow.cpu() * 1000.0).to_u64()} ms; trouble: ${s.play.trouble} ${s.looks.trouble}")
                 if base.0 != 0 {
                     let sec = (std.sys.Clock.now() - base.0).to_f64() / 1e9
@@ -590,9 +620,11 @@ pub fn pretend_on(inbox: std.sync.Channel<ToLibrary>, news: std.sync.Channel<New
 pub const KEEP_SONGS: u64 = 500_000_000
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.Mac("Bloodify", false), soloist.Mac, ui.WindowHost, ui.MacUnsafeHost, MacAny, Trail, MacWindow, visuals.metal.Mtl } {
+    provide { std.sys.Host, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.Mac("MusiQ", false), soloist.Mac, ui.WindowHost, MacAny, Trail, MacWindow, visuals.d3d.Gpu } {
         if MacWindow.alone() == 0 { return 0 }
-        let songs = "${std.sys.Env.var("HOME") ?? "/tmp"}/Library/Caches/Bloodify/songs"
-        provide { librespot.Disk.Mac(songs, KEEP_SONGS) } { run_app(Mode {}, { _ms, _s => true }) }
+        // `--pretend`: a made-up library, for a look around without signing in. It keeps its things apart.
+        let pretend = std.os.args().contains("--pretend")
+        let home = own_folder()
+        provide { librespot.Disk.Mac("$home/cache/songs", KEEP_SONGS) } { run_app(Mode { pretend, home: if pretend { "$home/pretend" } else { "" } }, { _ms, _s => true }) }
     }
 }

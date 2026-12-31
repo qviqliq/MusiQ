@@ -15,14 +15,17 @@ pub fn score(text: str, words: Vec<str>) -> u64 {
 
 /// The key to name for what the app does with `key`: in the panel some are others, and many don't get there.
 pub fn State.key_here(s: State, key: str) -> str {
-    if !s.in_panel { return key.clone() }
+    if !s.in_panel { return pc_key(key) }
     match key.replace(" ", "") {
         "⌘K" => "K"
         "⌘L" => "/"
         "⌘N" | "⌘1" | "⌘2" | "⌘3" | "⌘4" | "⌘," | "⌘+" | "⌘−" | "⌘+⌘−⌘0" | "⌘[" | "⌘]" | "⌘[⌘]" => ""
-        _ => key.clone()
+        _ => pc_key(key)
     }
 }
+
+/// The Mac's keys are named all over the app; on a PC's keyboard they are these.
+fn pc_key(key: str) -> str { key.replace("⌃⌘F", "F11").replace("⌘ ", "Ctrl ").replace("⌘", "Ctrl+").replace("⌫", "Del") }
 
 fn commands(s: State) -> Vec<Hit> {
     let all = [
@@ -41,7 +44,7 @@ fn commands(s: State) -> Vec<Hit> {
         Hit { label: "Home", symbol: "house.fill", keys: "⌘1", msg: .Go(.Home) },
         Hit { label: "Search", symbol: "magnifyingglass", keys: "⌘L", msg: .Go(.Search) },
         Hit { label: "Liked Songs", symbol: "heart.fill", keys: "⌘3", msg: .Go(.List(LIKED)) },
-        Hit { label: "On This Mac", symbol: "folder.fill", keys: "⌘4", msg: .Go(.List(LOCAL)) },
+        Hit { label: "On This PC", symbol: "folder.fill", keys: "⌘4", msg: .Go(.List(LOCAL)) },
         Hit { label: "Add a folder of songs", symbol: "folder.badge.plus", msg: .AddFolder },
         Hit { label: "Mute", symbol: "speaker.slash.fill", keys: "M", msg: .Mute },
         Hit { label: "Undo", symbol: "arrow.uturn.backward", keys: "⌘Z", msg: .Undo },
@@ -62,8 +65,9 @@ pub fn State.palette_find(mut s: State, text: str) {
     let best: Vec<(u64, Hit)> = []
     if adding.is_empty() {
         for h in commands(s) {
-            let k = score(h.label, words)
-            if k > 0 { best.push((k * 10 + 2, h.clone())) }
+            // In the window's language, and in English for who is used to that.
+            let k = std.num.max(score(s.t(h.label), words), score(h.label, words))
+            if k > 0 { best.push((k * 10 + 2, Hit { label: s.t(h.label), note: s.t(h.note), ..h.clone() })) }
         }
     }
     for x in s.lib.side {
@@ -73,7 +77,7 @@ pub fn State.palette_find(mut s: State, text: str) {
         let k = score(x.name, words)
         if k == 0 { continue }
         let msg: Msg = if adding.is_empty() { .Go(.List(x.uri.clone())) } else { .AddSongs { list: x.uri.clone(), songs: adding.clone() } }
-        best.push((k * 10 + 1, Hit { label: x.name.clone(), note: side_note(x), cover: x.cover.clone(), msg }))
+        best.push((k * 10 + 1, Hit { label: s.named(x.uri, x.name), note: s.side_note(x), cover: x.cover.clone(), msg }))
     }
     if adding.is_empty() && text.trim().len() >= 2 {
         let n: u64 = 0
@@ -94,13 +98,13 @@ pub fn State.palette_find(mut s: State, text: str) {
         if found.len() == 40 { break }
         found.push(h.clone())
     }
-    if adding.is_empty() && !text.trim().is_empty() { found.push(Hit { label: "Search for \"${text.trim()}\"", symbol: "magnifyingglass", msg: .SearchFor(text.trim()) }) }
-    if !adding.is_empty() { found.push(Hit { label: "New playlist", symbol: "plus", msg: .NewListOf(adding.clone()) }) }
+    if adding.is_empty() && !text.trim().is_empty() { found.push(Hit { label: s.with("Search for \"{}\"", text.trim()), symbol: "magnifyingglass", msg: .SearchFor(text.trim()) }) }
+    if !adding.is_empty() { found.push(Hit { label: s.t("New playlist"), symbol: "plus", msg: .NewListOf(adding.clone()) }) }
     s.palette = .Some(Palette { text: text.clone(), at: 0, adding, found })
 }
 
 /// "Playlist  •  Mika", "Album  •  Vela", "Artist"
-pub fn side_note(x: Side) -> str {
-    let kind = kind_word(x)
-    if x.by.is_empty() || x.folder || (sort_of(x.uri) is .Artist) { kind } else { "$kind  •  ${x.by}" }
+pub fn State.side_note(s: State, x: Side) -> str {
+    let kind = s.kind_word(x)
+    if x.by.is_empty() || x.folder || (sort_of(x.uri) is .Artist) { kind } else { "$kind  •  ${s.t(x.by)}" }
 }

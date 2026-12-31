@@ -355,14 +355,14 @@ test "in the panel only keys that work there are named; the app names them all" 
     let app = State {}
     let panel = State { in_panel: true }
     let named = [h.keys.clone() for h in commands(panel) if !h.keys.is_empty()]
-    assert named == ["Space", "V", "⌘→", "⌘←", "S", "R", "P", "L", "Q", "E", "/", "M", "⌘Z", "⌃⌘F", "?"]
+    assert named == ["Space", "V", "Ctrl+→", "Ctrl+←", "S", "R", "P", "L", "Q", "E", "/", "M", "Ctrl+Z", "F11", "?"]
     // The commands themselves are all there.
     assert commands(panel).len() == commands(app).len() && [h.label.clone() for h in commands(panel)] == [h.label.clone() for h in commands(app)]
     for label in ["New playlist", "Back", "Forward", "Settings"] { assert panel.key_here(key_of(label)).is_empty() && !app.key_here(key_of(label)).is_empty() }
-    assert panel.key_here(key_of("Commands")) == "K" && app.key_here(key_of("Commands")) == "⌘K"
-    for label in ["Play", "Next", "Previous", "Shuffle", "Repeat", "Mute", "Add to playlist", "Lyrics", "Queue", "Equalizer", "Now playing", "Visualizer", "Find in this list", "Full screen", "Sliders", "The next visual", "Delete"] { assert !key_of(label).is_empty() && panel.key_here(key_of(label)) == key_of(label) }
+    assert panel.key_here(key_of("Commands")) == "K" && app.key_here(key_of("Commands")) == "Ctrl+K"
+    for label in ["Play", "Next", "Previous", "Shuffle", "Repeat", "Mute", "Add to playlist", "Lyrics", "Queue", "Equalizer", "Now playing", "Visualizer", "Find in this list", "Full screen", "Sliders", "The next visual", "Delete"] { assert !key_of(label).is_empty() && panel.key_here(key_of(label)) == pc_key(key_of(label)) }
     // As Settings writes them.
-    assert panel.key_here("⌘ K") == "K" && panel.key_here("⌘ +  ⌘ −  ⌘ 0") == "" && panel.key_here("⌘ ↑  ⌘ ↓") == "⌘ ↑  ⌘ ↓" && app.key_here("⌘ K") == "⌘ K"
+    assert panel.key_here("⌘ K") == "K" && panel.key_here("⌘ +  ⌘ −  ⌘ 0") == "" && panel.key_here("⌘ ↑  ⌘ ↓") == "Ctrl ↑  Ctrl ↓" && app.key_here("⌘ K") == "Ctrl K"
 }
 
 test "a line of the words breaks where it may, whole, and no row is wider than the panel" {
@@ -532,4 +532,88 @@ test "a song that Soloist begins stays mute" {
     let loud: f32 = -1.0
     while std.Result.ok(solo.try_recv()) is .Some(m) { if m is .Player(.Order { o: .Volume(x), .. }) { loud = x } }
     assert loud == 0.0
+}
+
+test "a first start speaks Russian, and what is chosen is kept" {
+    let s = State {}
+    s.restore(Saved {})
+    assert s.lang is .Russian && !s.glass
+    let cmds = ui.Cmds.new<Msg>()
+    on(mut s, .Speak(.English), mut cmds)
+    on(mut s, .GlassOn, mut cmds)
+    assert !s.to_tray
+    on(mut s, .ToTray, mut cmds)
+    let kept = s.saved()
+    let again = State {}
+    again.restore(kept)
+    assert again.lang is .English && again.glass && again.to_tray
+    // The bit by which `win/tray.c` knows it.
+    assert again.tray().1 / 64 % 2 == 1 && State {}.tray().1 / 64 % 2 == 0
+}
+
+test "Russian counts, translates what is ours and leaves names alone" {
+    let s = State { lang: .Russian }
+    assert s.songs(1) == "1 песня" && s.songs(3) == "3 песни" && s.songs(11) == "11 песен" && s.songs(22) == "22 песни" && s.songs(112) == "112 песен"
+    assert s.named(LIKED, "Liked Songs") == "Любимые треки" && s.named("spotify:playlist:x", "Liked Songs") == "Liked Songs"
+    assert s.sentence("Not changed: No connection to Spotify") == "Не изменено: Нет связи со Spotify"
+    assert s.sentence("something new") == "something new"
+    assert s.key_for("Очередь") == "Q" && s.key_for("Назад") == key_of("Back")
+}
+
+test "a command is found in both languages" {
+    let s = State { lang: .Russian, palette: .Some(Palette {}) }
+    for text in ["настр", "settings"] {
+        s.palette_find(text)
+        assert s.palette is .Some(p) && p.found[0].label == "Настройки"
+    }
+}
+
+test "the light in the glass stays dark enough to read on, whatever the cover" {
+    let s = State { tones: [0xffffff, 0xffff00, 0x00ffff] }
+    for i in 0..11u64 { for j in 0..11u64 {
+        let c = s.light_rgb(i.to_f32() / 10.0, j.to_f32() / 10.0, PANE_LIGHT)
+        assert ui.tokens.contrast_ratio(DIM, c) >= 4.5 && ui.tokens.contrast_ratio(BRIGHT, c) >= 4.5
+    } }
+}
+
+test "the columns follow the sound, and sink when it stops" {
+    let ring = std.sync.Mutex.new(Ring.new())
+    defer { let _ = std.sync.Mutex.into_inner(move ring) }
+    let d = Dancers.new()
+    let out: Vec<f32> = []
+    let ms: u64 = 1_000_000
+    assert !d.turn(false, Now {}, 100 * ms, ring, mut out) && out.is_empty()
+    // A deep tone, a tenth of a second at a time.
+    for k in 0..20u64 {
+        let part: Vec<f32> = []
+        for i in 0..4410u64 {
+            let x = std.f64.sin((k * 4410 + i).to_f64() * 6.283185307 * 90.0 / 44100.0).to_f32() * 0.5
+            part.push(x)
+            part.push(x)
+        }
+        ring.with { mut r => r.add(part) }
+        let t = (200 + k * 100) * ms
+        assert d.turn(true, Now { playing: true, heard: (k + 1) * 4410, at_ns: t }, t, ring, mut out)
+    }
+    let s = State { columns: out.clone() }
+    assert s.column(0.15) > 0.5 && s.column(0.9) < s.column(0.15) * 0.5
+    // Not more often than thirty times a second.
+    assert !d.turn(true, Now {}, 2110 * ms, ring, mut out)
+    for k in 0..40u64 { let _ = d.turn(false, Now {}, (2200 + k * 33) * ms, ring, mut out) }
+    assert out.is_empty()
+}
+
+test "the menu beside the clock says how things stand, and its lines do what they say" {
+    let s = State { volume: 0.5, who: .Guest, lang: .Russian }
+    let (words, flags) = s.tray()
+    let lines = words.split("\n")
+    // As many as `win/tray.c` reads; nothing plays yet.
+    assert lines.len() == 12 && lines[0].is_empty()
+    assert lines[1] == "Слушать" && lines[11] == "Выйти из MusiQ"
+    assert flags == 32 + 50 * 256
+    s.muted = true
+    s.who = .Out
+    assert s.tray().1 == 16 + 50 * 256
+    assert said(12, 0.0, s) is .Mute && said(20, 0.0, s) is .Go(.Settings)
+    assert said(13, 0.25, s) is .Volume(x) && x == 0.25
 }

@@ -1,0 +1,38 @@
+/// What the menu of the sign beside the clock says (`win/tray.c`).
+namespace bloodify
+
+/// Its words, one to a line in the order that `win/tray.c` knows, and how things stand: a bit each, the volume in percent
+/// above the lowest eight.
+pub fn State.tray(s: State) -> (str, i32) {
+    let song = if s.song_now() is .Some(x) { if x.by.is_empty() { x.name.clone() } else { "${x.name} — ${x.by}" } } else { "" }
+    let again = match s.queue.repeat {
+        .Off => s.t("Repeat")
+        .All => "${s.t("Repeat")} (${s.t("the list now")})"
+        .One => "${s.t("Repeat")} (${s.t("this song now")})"
+    }
+    let words: Vec<str> = [
+        song.replace("\n", " ")
+        if s.play.on { s.t("Pause") } else { s.t("Play") }
+        s.t("Next song")
+        s.t("Previous song")
+        s.t("Like")
+        s.t("Shuffle")
+        again
+        s.t("Volume")
+        s.t("Mute")
+        s.t("Open MusiQ")
+        s.t("Settings")
+        s.t("Quit MusiQ")
+    ]
+    let liked = if s.play.song is .Some(n) { s.lib.liked.contains(n) } else { false }
+    let flags: i32 = 0
+    if !song.is_empty() { flags += 1 }
+    if liked { flags += 2 }
+    if s.queue.shuffle { flags += 4 }
+    if s.queue.repeat != .Off { flags += 8 }
+    if s.muted { flags += 16 }
+    // Behind the page that asks for a sign-in nothing can be done.
+    if !(s.who is .Out | .Waiting) { flags += 32 }
+    if s.to_tray { flags += 64 }
+    (std.text.join(words, "\n"), flags + (s.volume * 100.0 + 0.5).to_i32() * 256)
+}

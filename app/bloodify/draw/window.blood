@@ -10,6 +10,7 @@ pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
         } else if s.stage {
             draw_stage(mut v, look, s)
         } else {
+            if s.is_glass() { draw_ground(mut v, s) }
             v.col("all", ui.Box { h: .Fill }) { v =>
                 v.row("up", ui.Box { h: px(s.h - BAR_H) }) { v =>
                     let all = stamp(s.window_stamp(look))
@@ -87,18 +88,18 @@ fn draw_welcome(mut v: ui.View<Msg>, look: Look, s: State) {
     v.col("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { v =>
         draw_drop(mut v, "drop", 132.0)
         gap(mut v, "g", 22.0)
-        v.text("t", "Bloodify", v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, TITLES, .Center) }))
+        v.text("t", "MusiQ", v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, TITLES, .Center) }))
         gap(mut v, "g1", 10.0)
         let waiting = s.who is .Waiting
-        v.text("a", if !s.no_entry.is_empty() { s.no_entry } else if waiting { "Say yes on Spotify's page in your browser" } else { "Sign in to get your music" }, v.style(ui.Style { color: .Some(ink(if s.no_entry.is_empty() { TEXT } else { BRIGHT })), font: ui.Font.aligned(18.0, REGULAR, .Center) }))
+        v.text("a", if !s.no_entry.is_empty() { s.sentence(s.no_entry) } else if waiting { s.t("Say yes on Spotify's page in your browser") } else { s.t("Sign in to get your music") }, v.style(ui.Style { color: .Some(ink(if s.no_entry.is_empty() { TEXT } else { BRIGHT })), font: ui.Font.aligned(18.0, REGULAR, .Center) }))
         if !waiting && s.no_entry.is_empty() {
             gap(mut v, "gp", 6.0)
-            v.text("p", "You'll need Spotify Premium", v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.0, REGULAR, .Center) }))
+            v.text("p", s.t("You'll need Spotify Premium"), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.0, REGULAR, .Center) }))
         }
         gap(mut v, "g2", 30.0)
-        if waiting { spinner(mut v, "s", 44.0, ink(BLOOD)) } else { pill(mut v, "in", "Sign in with Spotify", "", true, .SignIn) }
+        if waiting { spinner(mut v, "s", 44.0, ink(BLOOD)) } else { pill(mut v, "in", s.t("Sign in with Spotify"), "", true, .SignIn) }
         gap(mut v, "g3", 14.0)
-        if !waiting { words_button(mut v, "guest", "Only play the songs on this Mac", type_of(14.5, REGULAR, DIM), .Guest) }
+        if !waiting { words_button(mut v, "guest", s.t("Only play the songs on this PC"), type_of(14.5, REGULAR, DIM), .Guest) }
     }
 }
 

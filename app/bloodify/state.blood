@@ -38,7 +38,7 @@ pub enum Msg {
     HaltWhy
     HaltDetails
     HaltAccount
-    /// Bloodify came to the front again.
+    /// MusiQ came to the front again.
     CameBack
     SoloOpen
     SoloClose
@@ -122,6 +122,10 @@ pub enum Msg {
     WordsBack
     Equalizer
     EqOn
+    Speak(Lang)
+    GlassOn
+    /// Whether the window's cross only hides it.
+    ToTray
     EqBand { band: u64, db: f32 }
     EqPreset(u64)
     Palette
@@ -384,6 +388,16 @@ pub struct Slider { pub name: str, pub label: str, pub min: f32, pub max: f32, p
 pub const FROM_COVER: str = "~cover"
 
 pub struct State {
+    /// What the window speaks. English here for the tests; the app starts in Russian, see `State.started`.
+    pub lang: Lang = .English
+    /// Panels as of glass: they let through what lies behind them.
+    pub glass: bool = false
+    /// The window's cross only hides it: MusiQ goes on beside the clock.
+    pub to_tray: bool = false
+    /// The light in the glass, `Look.tones`; empty without.
+    pub tones: Vec<u32> = []
+    /// How high the columns at the foot of the player stand, 0 to 1 from the lows to the highs; none while nothing plays.
+    pub columns: Vec<f32> = []
     pub lib: Library = Library {}
     pub queue: Queue = Queue {}
     pub who: Who = .Asking

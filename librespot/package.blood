@@ -1,7 +1,6 @@
 /// Our own librespot: signing in to Spotify, its metadata, and a track's decrypted Ogg bytes.
 Package {
     name: "librespot"
-    entry: "librespot.spot.main"
     deps: [Dep { name: "proto", source: .Blood, caps: [] }]
     ffi: Ffi {
         symbols: ["bm_*"]
@@ -9,6 +8,11 @@ Package {
             c_sources: ["mac/mac.m"]
             c_flags: ["-fobjc-arc", "-Wall", "-Wextra", "-Wno-unused-parameter"]
             frameworks: ["Foundation", "Security"]
+        }
+        windows: Link {
+            c_sources: ["win/win.c"]
+            c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra", "-D_CRT_SECURE_NO_WARNINGS", "-DNOMINMAX", "-DUNICODE"]
+            libs: ["winhttp", "crypt32", "shell32", "ole32", "uuid", "advapi32"]
         }
     }
 }

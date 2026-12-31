@@ -8,20 +8,25 @@ const HALF: u8 = 19
 const BOLD: u8 = 20
 /// Digits of one width, for times.
 const DIGITS: u8 = 21
+const SIGNS: u8 = 22
 
 /// The ways the window can be set: titles in Instrument Serif over macOS's type, the same over Geist, or one of the two alone.
 @derive(Copy, Eq)
 pub enum Type { Serif, SerifGeist, System, Geist }
+
+/// Instrument Serif has no Cyrillic: there titles are in Geist too, which has.
+pub fn Lang.type_(l: Lang) -> Type { match l { .English => .SerifGeist, .Russian => .Geist } }
 
 /// How large titles are in it, against the system's.
 pub fn Type.title_scale(t: Type) -> f32 { match t { .System => 0.8, .Geist => 0.84, _ => 1.06 } }
 
 /// Gives the window its type. `dir` holds the fonts that come with the app; they are under the Open Font License.
 pub fn set_type(mut sh: ui.Window, t: Type, dir: str) needs { ui.WindowHost } {
-    let system = ".AppleSystemUIFont"
+    let system = "Segoe UI Variable Text"
     for (face, weight, file) in [(REGULAR, 0u8, "regular"), (MEDIUM, 1, "medium"), (HALF, 2, "half"), (BOLD, 3, "bold"), (DIGITS, 0, "regular")] {
         if !(t is .Geist | .SerifGeist) || !sh.font(face, "$dir/geist-$file.ttf", weight) { let _ = sh.font(face, system, weight) }
     }
+    if !sh.font(SIGNS, "Segoe Fluent Icons", 0) { let _ = sh.font(SIGNS, "Segoe MDL2 Assets", 0) }
     let _ = sh.font_features(DIGITS, "tnum")
     let own = match t { .System => "", .Geist => "$dir/geist-title.ttf", _ => "$dir/serif-title.ttf" }
     if own.is_empty() || !sh.font(TITLES, own, 3) { let _ = sh.font(TITLES, system, 3) }
@@ -82,7 +87,7 @@ fn sign(mut v: ui.View<Msg>, look: Look, key: str, name: str, box: f32, size: f3
 /// The heart that likes a song, or takes it back.
 fn heart(mut v: ui.View<Msg>, look: Look, s: State, key: str, on: bool, box: f32, size: f32, move msg: Msg) {
     let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
-    let label: str = if on { "Unlike" } else { "Like" }
+    let label = s.t(if on { "Unlike" } else { "Like" })
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
         unseen(mut v, "b", label, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.09)), pressed_bg: .Some(white(0.16)) }, msg)
         sign(mut v, look, "i", if on { "heart" } else { "hollow" }, box, size, if on { if hot { BRIGHT } else { BLOOD } } else if hot { TEXT } else { DIM }, true)
@@ -102,7 +107,7 @@ fn bits(x: f32) -> u64 { std.f32.to_bits(x).to_u64() }
 /// What any part of the window may depend on. Everything that is done or told counts in `stirs`; what is left out there is
 /// here, or drawn apart from the parts that are replayed.
 fn State.window_stamp(s: State, look: Look) -> Vec<u64> {
-    [if s.rolling { s.roll * 2 + 1 } else { 0 }, (s.today_ms / 3_600_000).to_u64(), bits(look.k), s.stirs, s.lib.rev, s.browse_rev, look.covers.rev, bits(look.fade), bits(look.wide), s.playing, if s.play.on { 1 } else { 0 }, if s.play.loading { 1 } else { 0 }, bits(s.w), bits(s.h)]
+    [if s.is_glass() { s.tones[0].to_u64() + s.tones[1].to_u64() * 0x1000000 + s.tones[2].to_u64() % 65536 * 0x1000000000000 } else { 0 }, (if s.glass { 2 } else { 0 }) + (if s.lang is .Russian { 1u64 } else { 0 }), if s.rolling { s.roll * 2 + 1 } else { 0 }, (s.today_ms / 3_600_000).to_u64(), bits(look.k), s.stirs, s.lib.rev, s.browse_rev, look.covers.rev, bits(look.fade), bits(look.wide), s.playing, if s.play.on { 1 } else { 0 }, if s.play.loading { 1 } else { 0 }, bits(s.w), bits(s.h)]
 }
 
 /// Whether parts of the window may be replayed: not while something is dragged, or a field is written in.
@@ -133,6 +138,20 @@ fn word(mut v: ui.View<Msg>, key: str, text: str, st: ui.Style) {
 }
 fn wide(mut v: ui.View<Msg>, text: str, st: ui.Style) -> f32 { std.f32.ceil(v.measure_text(text, st.font)) + 2.0 }
 
+/// The signs that the toolkit has no Windows version of, in the font "Segoe Fluent Icons"; "" for the others.
+fn glyph_of(name: str) -> str {
+    match name {
+        "shuffle" => "\u{E8B1}", "repeat" => "\u{E8EE}", "repeat.1" => "\u{E8ED}", "backward.fill" => "\u{E892}", "forward.fill" => "\u{E893}"
+        "heart" => "\u{EB51}", "heart.fill" => "\u{EB52}", "music.note" => "\u{EC4F}", "music.note.list" => "\u{E90B}", "music.note.house.fill" => "\u{E8F1}"
+        "speaker.slash.fill" => "\u{E74F}", "speaker.wave.1.fill" => "\u{E993}", "speaker.wave.2.fill" => "\u{E995}"
+        "sparkles.tv" => "\u{E7F4}", "play.square" => "\u{E768}", "square.grid.2x2" => "\u{ECA5}", "square.grid.3x3" => "\u{E80A}"
+        "text.badge.plus" => "\u{E710}", "folder.badge.plus" => "\u{E8F4}", "wifi.slash" => "\u{EB5E}", "exclamationmark.circle" => "\u{E783}"
+        "heart.slash" => "\u{EA92}", "pin.slash" => "\u{E77A}", "slider.vertical.3" => "\u{E9E9}", "square.stack" => "\u{E81E}", "text.line.first.and.arrowtriangle.forward" => "\u{E8E4}", "dot.radiowaves.left.and.right" => "\u{E88A}"
+        "plus.magnifyingglass" => "\u{E8A3}", "minus.magnifyingglass" => "\u{E71F}"
+        _ => ""
+    }
+}
+
 /// What a sign needs to know of the window: whether the page rolls, and how many of the screen's pixels a point is.
 @derive(Copy)
 struct Way { still: bool, k: f32 }
@@ -151,6 +170,14 @@ fn symbol(mut v: ui.View<Msg>, way: Way, key: str, name: str, box_: f32, size_: 
             v.decorative()
             v.rect("a", ui.Box { w: px(w), h: px(way.snap(size * 0.42)), style: v.style(ui.Style { radius: 2.5, border_w: 1.6, border: .Some(color) }) })
             for k in ["b", "c"] { v.rect(k, ui.Box { w: px(w), h: px(1.6), style: v.style(ui.Style { corners: .Capsule, bg: .Some(color) }) }) }
+        }
+        return
+    }
+    let glyph = glyph_of(name)
+    if !glyph.is_empty() {
+        v.col(key, ui.Box { w: px(box), h: px(box), align: .Center, justify: .Center }) { v =>
+            v.decorative()
+            v.text("g", glyph, v.style(ui.Style { font: ui.Font.sized(size * 1.12, SIGNS), color: .Some(color) }))
         }
         return
     }
@@ -182,6 +209,13 @@ fn tip_of(e: ui.InputEvent, label: str, hot: bool) -> ui.Reply<Msg> {
         .Leave => .Send(.TipOut(label.clone()))
         _ => .Pass
     }
+}
+
+/// The key for a label in the window's language.
+fn State.key_for(s: State, label: str) -> str {
+    if s.lang is .English { return key_of(label) }
+    for en in ["Play", "Pause", "Next", "Previous", "Shuffle", "Shuffle is on", "Repeat", "Mute", "Add to playlist", "Lyrics", "Queue", "Equalizer", "Now playing", "Visualizer", "Back to the library", "Commands", "New playlist", "Find in this list", "Back", "Forward", "Full screen", "Sliders", "The next visual", "Delete", "Settings"] { if s.t(en) == label { return key_of(en) } }
+    ""
 }
 
 /// The key that does the same, for the tooltips.

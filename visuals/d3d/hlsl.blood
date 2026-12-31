@@ -1,0 +1,325 @@
+namespace visuals.d3d
+
+// Blood's `shader` package writes WGSL and Metal, but not Direct3D's HLSL. What it writes for Metal is a small and regular
+// language, close to HLSL already: so a visual's Metal version is read line by line and put into HLSL's words here, with the
+// functions it leans on written anew in `PRELUDE`.
+
+priv const PRELUDE: str = "// What the visual calls, in the words of Metal; see `hlsl`.
+cbuffer A : register(b0) { float2 fr_resolution; float fr_time; float fr_dpr; float2 fr_pointer; float fr_seed; float fr_past; }
+cbuffer H : register(b2) { float4 vis_heard[2208]; }
+Texture2D<float4> vis_last : register(t0);
+SamplerState vis_smooth : register(s0);
+#define mix lerp
+#define fract frac
+#define fmin min
+#define fmax max
+#define fma mad
+#define dfdx ddx
+#define dfdy ddy
+#define rint round
+float2 mk_float2(float a) { return float2(float(a),float(a)); }
+float2 mk_float2(float2 a) { return float2(float(a.x),float(a.y)); }
+float2 mk_float2(int2 a) { return float2(float(a.x),float(a.y)); }
+float2 mk_float2(uint2 a) { return float2(float(a.x),float(a.y)); }
+float2 mk_float2(bool2 a) { return float2(float(a.x),float(a.y)); }
+float2 mk_float2(float a, float b) { return float2(a, b); }
+float3 mk_float3(float a) { return float3(float(a),float(a),float(a)); }
+float3 mk_float3(float3 a) { return float3(float(a.x),float(a.y),float(a.z)); }
+float3 mk_float3(int3 a) { return float3(float(a.x),float(a.y),float(a.z)); }
+float3 mk_float3(uint3 a) { return float3(float(a.x),float(a.y),float(a.z)); }
+float3 mk_float3(bool3 a) { return float3(float(a.x),float(a.y),float(a.z)); }
+float3 mk_float3(float a, float b, float c) { return float3(a, b, c); }
+float3 mk_float3(float a, float2 b) { return float3(a, b); }
+float3 mk_float3(float2 a, float b) { return float3(a, b); }
+float4 mk_float4(float a) { return float4(float(a),float(a),float(a),float(a)); }
+float4 mk_float4(float4 a) { return float4(float(a.x),float(a.y),float(a.z),float(a.w)); }
+float4 mk_float4(int4 a) { return float4(float(a.x),float(a.y),float(a.z),float(a.w)); }
+float4 mk_float4(uint4 a) { return float4(float(a.x),float(a.y),float(a.z),float(a.w)); }
+float4 mk_float4(bool4 a) { return float4(float(a.x),float(a.y),float(a.z),float(a.w)); }
+float4 mk_float4(float a, float b, float c, float d) { return float4(a, b, c, d); }
+float4 mk_float4(float a, float b, float2 c) { return float4(a, b, c); }
+float4 mk_float4(float a, float2 b, float c) { return float4(a, b, c); }
+float4 mk_float4(float a, float3 b) { return float4(a, b); }
+float4 mk_float4(float2 a, float b, float c) { return float4(a, b, c); }
+float4 mk_float4(float2 a, float2 b) { return float4(a, b); }
+float4 mk_float4(float3 a, float b) { return float4(a, b); }
+int2 mk_int2(float2 a) { return int2(int(a.x),int(a.y)); }
+int2 mk_int2(int a) { return int2(int(a),int(a)); }
+int2 mk_int2(int2 a) { return int2(int(a.x),int(a.y)); }
+int2 mk_int2(uint2 a) { return int2(int(a.x),int(a.y)); }
+int2 mk_int2(bool2 a) { return int2(int(a.x),int(a.y)); }
+int2 mk_int2(int a, int b) { return int2(a, b); }
+int3 mk_int3(float3 a) { return int3(int(a.x),int(a.y),int(a.z)); }
+int3 mk_int3(int a) { return int3(int(a),int(a),int(a)); }
+int3 mk_int3(int3 a) { return int3(int(a.x),int(a.y),int(a.z)); }
+int3 mk_int3(uint3 a) { return int3(int(a.x),int(a.y),int(a.z)); }
+int3 mk_int3(bool3 a) { return int3(int(a.x),int(a.y),int(a.z)); }
+int3 mk_int3(int a, int b, int c) { return int3(a, b, c); }
+int3 mk_int3(int a, int2 b) { return int3(a, b); }
+int3 mk_int3(int2 a, int b) { return int3(a, b); }
+int4 mk_int4(float4 a) { return int4(int(a.x),int(a.y),int(a.z),int(a.w)); }
+int4 mk_int4(int a) { return int4(int(a),int(a),int(a),int(a)); }
+int4 mk_int4(int4 a) { return int4(int(a.x),int(a.y),int(a.z),int(a.w)); }
+int4 mk_int4(uint4 a) { return int4(int(a.x),int(a.y),int(a.z),int(a.w)); }
+int4 mk_int4(bool4 a) { return int4(int(a.x),int(a.y),int(a.z),int(a.w)); }
+int4 mk_int4(int a, int b, int c, int d) { return int4(a, b, c, d); }
+int4 mk_int4(int a, int b, int2 c) { return int4(a, b, c); }
+int4 mk_int4(int a, int2 b, int c) { return int4(a, b, c); }
+int4 mk_int4(int a, int3 b) { return int4(a, b); }
+int4 mk_int4(int2 a, int b, int c) { return int4(a, b, c); }
+int4 mk_int4(int2 a, int2 b) { return int4(a, b); }
+int4 mk_int4(int3 a, int b) { return int4(a, b); }
+uint2 mk_uint2(float2 a) { return uint2(uint(a.x),uint(a.y)); }
+uint2 mk_uint2(int2 a) { return uint2(uint(a.x),uint(a.y)); }
+uint2 mk_uint2(uint a) { return uint2(uint(a),uint(a)); }
+uint2 mk_uint2(uint2 a) { return uint2(uint(a.x),uint(a.y)); }
+uint2 mk_uint2(bool2 a) { return uint2(uint(a.x),uint(a.y)); }
+uint2 mk_uint2(uint a, uint b) { return uint2(a, b); }
+uint3 mk_uint3(float3 a) { return uint3(uint(a.x),uint(a.y),uint(a.z)); }
+uint3 mk_uint3(int3 a) { return uint3(uint(a.x),uint(a.y),uint(a.z)); }
+uint3 mk_uint3(uint a) { return uint3(uint(a),uint(a),uint(a)); }
+uint3 mk_uint3(uint3 a) { return uint3(uint(a.x),uint(a.y),uint(a.z)); }
+uint3 mk_uint3(bool3 a) { return uint3(uint(a.x),uint(a.y),uint(a.z)); }
+uint3 mk_uint3(uint a, uint b, uint c) { return uint3(a, b, c); }
+uint3 mk_uint3(uint a, uint2 b) { return uint3(a, b); }
+uint3 mk_uint3(uint2 a, uint b) { return uint3(a, b); }
+uint4 mk_uint4(float4 a) { return uint4(uint(a.x),uint(a.y),uint(a.z),uint(a.w)); }
+uint4 mk_uint4(int4 a) { return uint4(uint(a.x),uint(a.y),uint(a.z),uint(a.w)); }
+uint4 mk_uint4(uint a) { return uint4(uint(a),uint(a),uint(a),uint(a)); }
+uint4 mk_uint4(uint4 a) { return uint4(uint(a.x),uint(a.y),uint(a.z),uint(a.w)); }
+uint4 mk_uint4(bool4 a) { return uint4(uint(a.x),uint(a.y),uint(a.z),uint(a.w)); }
+uint4 mk_uint4(uint a, uint b, uint c, uint d) { return uint4(a, b, c, d); }
+uint4 mk_uint4(uint a, uint b, uint2 c) { return uint4(a, b, c); }
+uint4 mk_uint4(uint a, uint2 b, uint c) { return uint4(a, b, c); }
+uint4 mk_uint4(uint a, uint3 b) { return uint4(a, b); }
+uint4 mk_uint4(uint2 a, uint b, uint c) { return uint4(a, b, c); }
+uint4 mk_uint4(uint2 a, uint2 b) { return uint4(a, b); }
+uint4 mk_uint4(uint3 a, uint b) { return uint4(a, b); }
+bool2 mk_bool2(float2 a) { return bool2(bool(a.x),bool(a.y)); }
+bool2 mk_bool2(int2 a) { return bool2(bool(a.x),bool(a.y)); }
+bool2 mk_bool2(uint2 a) { return bool2(bool(a.x),bool(a.y)); }
+bool2 mk_bool2(bool a) { return bool2(bool(a),bool(a)); }
+bool2 mk_bool2(bool2 a) { return bool2(bool(a.x),bool(a.y)); }
+bool2 mk_bool2(bool a, bool b) { return bool2(a, b); }
+bool3 mk_bool3(float3 a) { return bool3(bool(a.x),bool(a.y),bool(a.z)); }
+bool3 mk_bool3(int3 a) { return bool3(bool(a.x),bool(a.y),bool(a.z)); }
+bool3 mk_bool3(uint3 a) { return bool3(bool(a.x),bool(a.y),bool(a.z)); }
+bool3 mk_bool3(bool a) { return bool3(bool(a),bool(a),bool(a)); }
+bool3 mk_bool3(bool3 a) { return bool3(bool(a.x),bool(a.y),bool(a.z)); }
+bool3 mk_bool3(bool a, bool b, bool c) { return bool3(a, b, c); }
+bool3 mk_bool3(bool a, bool2 b) { return bool3(a, b); }
+bool3 mk_bool3(bool2 a, bool b) { return bool3(a, b); }
+bool4 mk_bool4(float4 a) { return bool4(bool(a.x),bool(a.y),bool(a.z),bool(a.w)); }
+bool4 mk_bool4(int4 a) { return bool4(bool(a.x),bool(a.y),bool(a.z),bool(a.w)); }
+bool4 mk_bool4(uint4 a) { return bool4(bool(a.x),bool(a.y),bool(a.z),bool(a.w)); }
+bool4 mk_bool4(bool a) { return bool4(bool(a),bool(a),bool(a),bool(a)); }
+bool4 mk_bool4(bool4 a) { return bool4(bool(a.x),bool(a.y),bool(a.z),bool(a.w)); }
+bool4 mk_bool4(bool a, bool b, bool c, bool d) { return bool4(a, b, c, d); }
+bool4 mk_bool4(bool a, bool b, bool2 c) { return bool4(a, b, c); }
+bool4 mk_bool4(bool a, bool2 b, bool c) { return bool4(a, b, c); }
+bool4 mk_bool4(bool a, bool3 b) { return bool4(a, b); }
+bool4 mk_bool4(bool2 a, bool b, bool c) { return bool4(a, b, c); }
+bool4 mk_bool4(bool2 a, bool2 b) { return bool4(a, b); }
+bool4 mk_bool4(bool3 a, bool b) { return bool4(a, b); }
+float select(float a, float b, bool c) { return c ? b : a; }
+float2 select(float2 a, float2 b, bool2 c) { return c ? b : a; }
+float2 select(float2 a, float2 b, bool c) { return c ? b : a; }
+float3 select(float3 a, float3 b, bool3 c) { return c ? b : a; }
+float3 select(float3 a, float3 b, bool c) { return c ? b : a; }
+float4 select(float4 a, float4 b, bool4 c) { return c ? b : a; }
+float4 select(float4 a, float4 b, bool c) { return c ? b : a; }
+int select(int a, int b, bool c) { return c ? b : a; }
+int2 select(int2 a, int2 b, bool2 c) { return c ? b : a; }
+int2 select(int2 a, int2 b, bool c) { return c ? b : a; }
+int3 select(int3 a, int3 b, bool3 c) { return c ? b : a; }
+int3 select(int3 a, int3 b, bool c) { return c ? b : a; }
+int4 select(int4 a, int4 b, bool4 c) { return c ? b : a; }
+int4 select(int4 a, int4 b, bool c) { return c ? b : a; }
+uint select(uint a, uint b, bool c) { return c ? b : a; }
+uint2 select(uint2 a, uint2 b, bool2 c) { return c ? b : a; }
+uint2 select(uint2 a, uint2 b, bool c) { return c ? b : a; }
+uint3 select(uint3 a, uint3 b, bool3 c) { return c ? b : a; }
+uint3 select(uint3 a, uint3 b, bool c) { return c ? b : a; }
+uint4 select(uint4 a, uint4 b, bool4 c) { return c ? b : a; }
+uint4 select(uint4 a, uint4 b, bool c) { return c ? b : a; }
+float _s_mod(float a, float b) { return a - b * trunc(a / b); }
+int _s_add(int a, int b) { return a + b; }
+int _s_sub(int a, int b) { return a - b; }
+int _s_mul(int a, int b) { return a * b; }
+int _s_neg(int a) { return 0 - a; }
+uint _s_div(uint a, uint b) { return a / (b == 0u ? 1u : b); }
+uint _s_mod(uint a, uint b) { return a % (b == 0u ? 1u : b); }
+int _s_div(int a, int b) { return a / (b == 0 ? 1 : b); }
+int _s_mod(int a, int b) { return a % (b == 0 ? 1 : b); }
+float _s_sign(float a) { return sign(a); }
+int _s_sign(int a) { return sign(a); }
+uint _s_flb(uint a) { return firstbithigh(a); }
+int _s_flb(int a) { return firstbithigh(a); }
+float _s_len(float a) { return abs(a); }
+float _s_dist(float a, float b) { return abs(a - b); }
+float2 _s_mod(float2 a, float2 b) { return a - b * trunc(a / b); }
+int2 _s_add(int2 a, int2 b) { return a + b; }
+int2 _s_sub(int2 a, int2 b) { return a - b; }
+int2 _s_mul(int2 a, int2 b) { return a * b; }
+int2 _s_neg(int2 a) { return 0 - a; }
+uint2 _s_div(uint2 a, uint2 b) { return a / (b == 0u ? mk_uint2(1u) : b); }
+uint2 _s_mod(uint2 a, uint2 b) { return a % (b == 0u ? mk_uint2(1u) : b); }
+int2 _s_div(int2 a, int2 b) { return a / (b == 0 ? mk_int2(1) : b); }
+int2 _s_mod(int2 a, int2 b) { return a % (b == 0 ? mk_int2(1) : b); }
+float2 _s_sign(float2 a) { return sign(a); }
+int2 _s_sign(int2 a) { return sign(a); }
+uint2 _s_flb(uint2 a) { return firstbithigh(a); }
+int2 _s_flb(int2 a) { return firstbithigh(a); }
+float2 _s_mod(float2 a, float b) { return _s_mod(a, mk_float2(b)); } float2 _s_mod(float a, float2 b) { return _s_mod(mk_float2(a), b); }
+int2 _s_mod(int2 a, int b) { return _s_mod(a, mk_int2(b)); } int2 _s_mod(int a, int2 b) { return _s_mod(mk_int2(a), b); }
+int2 _s_div(int2 a, int b) { return _s_div(a, mk_int2(b)); } int2 _s_div(int a, int2 b) { return _s_div(mk_int2(a), b); }
+int2 _s_add(int2 a, int b) { return _s_add(a, mk_int2(b)); } int2 _s_add(int a, int2 b) { return _s_add(mk_int2(a), b); }
+int2 _s_sub(int2 a, int b) { return _s_sub(a, mk_int2(b)); } int2 _s_sub(int a, int2 b) { return _s_sub(mk_int2(a), b); }
+int2 _s_mul(int2 a, int b) { return _s_mul(a, mk_int2(b)); } int2 _s_mul(int a, int2 b) { return _s_mul(mk_int2(a), b); }
+uint2 _s_mod(uint2 a, uint b) { return _s_mod(a, mk_uint2(b)); } uint2 _s_mod(uint a, uint2 b) { return _s_mod(mk_uint2(a), b); }
+uint2 _s_div(uint2 a, uint b) { return _s_div(a, mk_uint2(b)); } uint2 _s_div(uint a, uint2 b) { return _s_div(mk_uint2(a), b); }
+float _s_len(float2 a) { return length(a); }
+float _s_dist(float2 a, float2 b) { return distance(a, b); }
+int _s_dot(int2 a, int2 b) { return dot(a, b); }
+uint _s_dot(uint2 a, uint2 b) { return dot(a, b); }
+float3 _s_mod(float3 a, float3 b) { return a - b * trunc(a / b); }
+int3 _s_add(int3 a, int3 b) { return a + b; }
+int3 _s_sub(int3 a, int3 b) { return a - b; }
+int3 _s_mul(int3 a, int3 b) { return a * b; }
+int3 _s_neg(int3 a) { return 0 - a; }
+uint3 _s_div(uint3 a, uint3 b) { return a / (b == 0u ? mk_uint3(1u) : b); }
+uint3 _s_mod(uint3 a, uint3 b) { return a % (b == 0u ? mk_uint3(1u) : b); }
+int3 _s_div(int3 a, int3 b) { return a / (b == 0 ? mk_int3(1) : b); }
+int3 _s_mod(int3 a, int3 b) { return a % (b == 0 ? mk_int3(1) : b); }
+float3 _s_sign(float3 a) { return sign(a); }
+int3 _s_sign(int3 a) { return sign(a); }
+uint3 _s_flb(uint3 a) { return firstbithigh(a); }
+int3 _s_flb(int3 a) { return firstbithigh(a); }
+float3 _s_mod(float3 a, float b) { return _s_mod(a, mk_float3(b)); } float3 _s_mod(float a, float3 b) { return _s_mod(mk_float3(a), b); }
+int3 _s_mod(int3 a, int b) { return _s_mod(a, mk_int3(b)); } int3 _s_mod(int a, int3 b) { return _s_mod(mk_int3(a), b); }
+int3 _s_div(int3 a, int b) { return _s_div(a, mk_int3(b)); } int3 _s_div(int a, int3 b) { return _s_div(mk_int3(a), b); }
+int3 _s_add(int3 a, int b) { return _s_add(a, mk_int3(b)); } int3 _s_add(int a, int3 b) { return _s_add(mk_int3(a), b); }
+int3 _s_sub(int3 a, int b) { return _s_sub(a, mk_int3(b)); } int3 _s_sub(int a, int3 b) { return _s_sub(mk_int3(a), b); }
+int3 _s_mul(int3 a, int b) { return _s_mul(a, mk_int3(b)); } int3 _s_mul(int a, int3 b) { return _s_mul(mk_int3(a), b); }
+uint3 _s_mod(uint3 a, uint b) { return _s_mod(a, mk_uint3(b)); } uint3 _s_mod(uint a, uint3 b) { return _s_mod(mk_uint3(a), b); }
+uint3 _s_div(uint3 a, uint b) { return _s_div(a, mk_uint3(b)); } uint3 _s_div(uint a, uint3 b) { return _s_div(mk_uint3(a), b); }
+float _s_len(float3 a) { return length(a); }
+float _s_dist(float3 a, float3 b) { return distance(a, b); }
+int _s_dot(int3 a, int3 b) { return dot(a, b); }
+uint _s_dot(uint3 a, uint3 b) { return dot(a, b); }
+float4 _s_mod(float4 a, float4 b) { return a - b * trunc(a / b); }
+int4 _s_add(int4 a, int4 b) { return a + b; }
+int4 _s_sub(int4 a, int4 b) { return a - b; }
+int4 _s_mul(int4 a, int4 b) { return a * b; }
+int4 _s_neg(int4 a) { return 0 - a; }
+uint4 _s_div(uint4 a, uint4 b) { return a / (b == 0u ? mk_uint4(1u) : b); }
+uint4 _s_mod(uint4 a, uint4 b) { return a % (b == 0u ? mk_uint4(1u) : b); }
+int4 _s_div(int4 a, int4 b) { return a / (b == 0 ? mk_int4(1) : b); }
+int4 _s_mod(int4 a, int4 b) { return a % (b == 0 ? mk_int4(1) : b); }
+float4 _s_sign(float4 a) { return sign(a); }
+int4 _s_sign(int4 a) { return sign(a); }
+uint4 _s_flb(uint4 a) { return firstbithigh(a); }
+int4 _s_flb(int4 a) { return firstbithigh(a); }
+float4 _s_mod(float4 a, float b) { return _s_mod(a, mk_float4(b)); } float4 _s_mod(float a, float4 b) { return _s_mod(mk_float4(a), b); }
+int4 _s_mod(int4 a, int b) { return _s_mod(a, mk_int4(b)); } int4 _s_mod(int a, int4 b) { return _s_mod(mk_int4(a), b); }
+int4 _s_div(int4 a, int b) { return _s_div(a, mk_int4(b)); } int4 _s_div(int a, int4 b) { return _s_div(mk_int4(a), b); }
+int4 _s_add(int4 a, int b) { return _s_add(a, mk_int4(b)); } int4 _s_add(int a, int4 b) { return _s_add(mk_int4(a), b); }
+int4 _s_sub(int4 a, int b) { return _s_sub(a, mk_int4(b)); } int4 _s_sub(int a, int4 b) { return _s_sub(mk_int4(a), b); }
+int4 _s_mul(int4 a, int b) { return _s_mul(a, mk_int4(b)); } int4 _s_mul(int a, int4 b) { return _s_mul(mk_int4(a), b); }
+uint4 _s_mod(uint4 a, uint b) { return _s_mod(a, mk_uint4(b)); } uint4 _s_mod(uint a, uint4 b) { return _s_mod(mk_uint4(a), b); }
+uint4 _s_div(uint4 a, uint b) { return _s_div(a, mk_uint4(b)); } uint4 _s_div(uint a, uint4 b) { return _s_div(mk_uint4(a), b); }
+float _s_len(float4 a) { return length(a); }
+float _s_dist(float4 a, float4 b) { return distance(a, b); }
+int _s_dot(int4 a, int4 b) { return dot(a, b); }
+uint _s_dot(uint4 a, uint4 b) { return dot(a, b); }
+int _s_i32(float x) { return (asuint(x) & 0x7fffffffu) > 0x7f800000u ? 0 : x >= 2147483648.0 ? 0x7fffff80 : x <= -2147483648.0 ? int(0x80000000u) : int(x); }
+uint _s_u32(float x) { return (asuint(x) & 0x7fffffffu) > 0x7f800000u || x <= 0.0 ? 0u : x >= 4294967296.0 ? 0xffffff00u : uint(x); }
+int2 _s_i32(float2 x) { return int2(_s_i32(x.x), _s_i32(x.y)); } uint2 _s_u32(float2 x) { return uint2(_s_u32(x.x), _s_u32(x.y)); }
+int3 _s_i32(float3 x) { return int3(_s_i32(x.x), _s_i32(x.y), _s_i32(x.z)); } uint3 _s_u32(float3 x) { return uint3(_s_u32(x.x), _s_u32(x.y), _s_u32(x.z)); }
+int4 _s_i32(float4 x) { return int4(_s_i32(x.x), _s_i32(x.y), _s_i32(x.z), _s_i32(x.w)); } uint4 _s_u32(float4 x) { return uint4(_s_u32(x.x), _s_u32(x.y), _s_u32(x.z), _s_u32(x.w)); }
+float vis_float(uint i) { return vis_heard[i >> 2u][i & 3u]; }
+float2 vis_waves(float x) { float i = clamp(x, 0.0, 1.0) * 255.0; uint a = uint(i); uint b = min(a + 1u, 255u);
+ return lerp(float2(vis_float(128u + a * 2u), vis_float(129u + a * 2u)), float2(vis_float(128u + b * 2u), vis_float(129u + b * 2u)), frac(i)); }
+float vis_past(float x, float seconds) { float i = clamp(x, 0.0, 1.0) * 63.0; float r = clamp(seconds * 43.06640625 - fr_past, 0.0, 126.0);
+ uint a = uint(i); uint b = min(a + 1u, 63u); uint t = 640u + uint(r) * 64u; uint u = t + 64u;
+ return lerp(lerp(vis_float(t + a), vis_float(t + b), frac(i)), lerp(vis_float(u + a), vis_float(u + b), frac(i)), frac(r)); }
+float4 vis_look(float2 uv) { return vis_last.SampleLevel(vis_smooth, uv, 0.0); }
+float4 vis_glow(float2 uv, float size) { uint w, h, n; vis_last.GetDimensions(0, w, h, n); float2 full = float2(w, h);
+ float lod = clamp(log2(max(size * min(full.x, full.y), 1.0)), 0.0, float(n - 1u)); float2 s = exp2(lod) / full * 0.53; float2 t = float2(s.x, -s.y);
+ return (vis_last.SampleLevel(vis_smooth, uv + s, lod) + vis_last.SampleLevel(vis_smooth, uv - s, lod) + vis_last.SampleLevel(vis_smooth, uv + t, lod) + vis_last.SampleLevel(vis_smooth, uv - t, lod)) * 0.25; }
+"
+
+/// `text` with calls such as `float3(1.0f)` made by `mk_float3`: HLSL's own takes no single number for all lanes.
+priv fn put_words(line: str) -> str {
+    let s: str = line.replace("_f.last.sample(vis_smooth, v0, level(0.0f))", "vis_look(v0)")
+    for (a, b) in [("constant Frame &_f", "_f"), ("constant Params &_p", "_p"), ("thread uint &_b", "inout uint _b"), ("thread ", "")] { s = s.replace(a, b) }
+    // The frame and the settings are there for every function: nothing has to hand them on.
+    for (a, b) in [("_f.", "fr_"), ("_p.f_", "set_"), (", _f,", ","), (", _f)", ")"), ("(_f, ", "("), ("(_f)", "()"), (", _p,", ","), (", _p)", ")"), ("(_p, ", "("), ("(_p)", "()")] { s = s.replace(a, b) }
+    for t in ["float", "int", "uint", "bool"] {
+        for n in ["2", "3", "4"] { s = s.replace(" $t$n(", " mk_$t$n(").replace("($t$n(", "(mk_$t$n(").replace("-$t$n(", "-mk_$t$n(").replace("!$t$n(", "!mk_$t$n(").replace("~$t$n(", "~mk_$t$n(") }
+    }
+    if s.contains("select(") { s = sure_ints(s) }
+    for (t, a) in [("uint", "asuint("), ("int", "asint("), ("float", "asfloat(")] { for n in ["", "2", "3", "4"] { s = s.replace("as_type<$t$n>(", a) } }
+    s
+}
+
+/// `line` with `int(5)` for a bare 5 between the commas of a call: HLSL takes that for a number of any kind.
+priv fn sure_ints(line: str) -> str {
+    let out: str = ""
+    let i: u64 = 0
+    while i < line.len() {
+        let j = i
+        while j < line.len() && line.byte(j) >= '0' && line.byte(j) <= '9' { j += 1 }
+        if j > i && i > 0 && j < line.len() && (line.byte(i - 1) == '(' || line.byte(i - 1) == ' ') && (line.byte(j) == ',' || line.byte(j) == ')') { out.push("int(${line[i..j]})") } else {
+            if j == i { j += 1 }
+            out.push(line[i..j])
+        }
+        i = j
+    }
+    out
+}
+
+/// The settings, each at the place where `Visual.pack` puts it.
+priv fn settings(msl: str) -> str {
+    let kinds: Vec<str> = []
+    let out: str = "cbuffer P : register(b1) {\n"
+    let inside = false
+    for line in msl.split("\n") {
+        if line.starts_with("struct alignas(16) Params") { inside = true } else if line == "};" { inside = false } else if inside {
+            let words = line.replace("alignas(16) packed_", "").replace(";", "").split(" ")
+            if words.len() >= 2 { kinds.push(words[words.len() - 2].clone()) }
+        }
+        let head: str = "static_assert(__builtin_offsetof(Params, f_"
+        if line.starts_with(head) {
+            let close = line.find(") == ") ?? continue
+            let i = std.num.parse_u64(line[head.len()..close]) ?? continue
+            let rest = line[close + 5..line.len()]
+            let at = std.num.parse_u64(rest[0..rest.find(",") ?? rest.len()]) ?? continue
+            if i < kinds.len() { out.push("  ${kinds[i]} set_$i : packoffset(c${at / 16}.${["x", "y", "z", "w"][at % 16 / 4]});\n") }
+        }
+    }
+    out.push("}\n")
+    out
+}
+
+/// A visual's Metal version for Direct3D 11.
+pub fn hlsl(msl: str) -> str {
+    let out: str = PRELUDE.clone()
+    out.push(settings(msl))
+    // 0 before the visual's own functions, 1 in them, 2 in what isn't needed, 3 in the way in.
+    let where_: u64 = 0
+    for line in msl.split("\n") {
+        if line.starts_with("fragment float4 vis_fs(") {
+            where_ = 3
+            out.push("float4 main(float4 pos : SV_Position) : SV_Target {\n")
+            continue
+        }
+        if line.starts_with("vertex ") { where_ = 2 }
+        if where_ == 0 && (line.starts_with("constant ") || line.starts_with("static ") && !line.starts_with("static inline")) { where_ = 1 }
+        if where_ == 0 || where_ == 2 || line.trim().starts_with("(void)") { continue }
+        let own: str = if line.starts_with("static ") { line[7..line.len()].clone() } else if line.starts_with("constant ") { "static const ${line[9..line.len()]}" } else { line.clone() }
+        out.push(put_words(own))
+        out.push("\n")
+    }
+    out
+}

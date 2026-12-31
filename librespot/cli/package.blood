@@ -1,0 +1,6 @@
+/// `librespot.spot` from the command line.
+Package {
+    name: "spot_cli"
+    entry: "spot_cli.main"
+    deps: [Dep { name: "librespot", allow_ffi: true }]
+}

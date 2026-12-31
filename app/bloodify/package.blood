@@ -6,21 +6,29 @@ Package {
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
         Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "motion", source: .Blood }
         Dep { name: "image", source: .Blood }
         Dep { name: "shader", source: .Blood }
         Dep { name: "sound", allow_ffi: true }
         Dep { name: "vorbis" }
         Dep { name: "visuals" }
-        Dep { name: "visuals.metal", allow_ffi: true }
+        Dep { name: "visuals.d3d", allow_ffi: true }
         Dep { name: "librespot", allow_ffi: true }
         Dep { name: "soloist", allow_ffi: true }
     ]
+    windows: Windows { icon: "win/musiq.ico", product: "MusiQ", description: "MusiQ" }
     ffi: Ffi {
         symbols: ["bl_*"]
         macos: Link {
             c_sources: ["mac/bloodify.m"]
             c_flags: ["-std=c17", "-fobjc-arc", "-O2", "-Wall", "-Wextra"]
             frameworks: ["Cocoa", "MediaPlayer", "Metal", "QuartzCore", "IOSurface", "CoreAudio"]
+        }
+        windows: Link {
+            c_sources: ["win/bloodify.c", "win/now.c", "win/tray.c"]
+            c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra", "-D_CRT_SECURE_NO_WARNINGS", "-DNOMINMAX", "-DUNICODE"]
+            // The first one goes into the program: not every PC has VCRUNTIME140.dll.
+            libs: ["libvcruntime", "user32", "shell32", "ole32", "comctl32", "advapi32", "uuid", "runtimeobject", "shcore", "windowscodecs"]
         }
     }
 }

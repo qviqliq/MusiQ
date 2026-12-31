@@ -11,7 +11,7 @@ priv fn State.settle_rows(mut s: State, rows: Vec<Row>, songs: Vec<Song>) -> Vec
 pub fn State.side_here(mut s: State, move side: Vec<Side>) {
     side.retain { x => x.uri == LIKED || !x.cover.contains("/liked-songs/") }
     if !(s.who is .Guest) && !side.any({ x => x.uri == LIKED }) { side.insert(0, Side { uri: LIKED, name: "Liked Songs", cover: LIKED, mine: true, pinned: 1 }) ?? {} }
-    if !side.any({ x => x.uri == LOCAL }) { side.push(Side { uri: LOCAL, name: "On This Mac", cover: LOCAL }) }
+    if !side.any({ x => x.uri == LOCAL }) { side.push(Side { uri: LOCAL, name: "On This PC", cover: LOCAL }) }
     let bare = s.lib.fresh_side(side)
     if !bare.is_empty() { s.asks.push(.Dress(bare)) }
 }
@@ -144,6 +144,8 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             s.looks.at = s.looks.all.find_index({ x => x.id == was }) ?? 0
         }
         .Pretend => {
+            // Songs of this PC stay: they are read again.
+            s.asks.push(.Folders(s.folders.clone()))
             let p = pretend_state()
             s.lib = p.lib
             s.shelf_of = 0

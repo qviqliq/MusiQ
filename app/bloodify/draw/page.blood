@@ -29,7 +29,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
     let off = std.f32.min(s.off(), s.most())
     let page = s.page()
     let light = s.light(look)
-    v.stack("main", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)), clip_children: true }) }) { v =>
+    v.stack("main", ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { bg: .Some(ink(BACK)), clip_children: true, radius: if s.is_glass() { 14.0 } else { 0.0 } }) }) { v =>
         // The light falls from the top and goes with the page.
         let deep = if s.place is .List(_) { 1.0 } else { 0.7 }
         let far = std.f32.clamp(1.0 - off / 520.0, 0.0, 1.0)
@@ -82,7 +82,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
                                 let more: u64 = if s.sees_more() { 1 } else { 0 }
                                 let all = more + (if s.sees_liked() { 1 } else { 0 })
                                 if k < more {
-                                    v.row("see", ui.Box { h: .Fill, pad: ui.Insets { left: 12.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { v => words_button(mut v, "b", if s.popular_all { "See less" } else { "See more" }, type_of(14.5, HALF, DIM), .Popular) }
+                                    v.row("see", ui.Box { h: .Fill, pad: ui.Insets { left: 12.0, top: 14.0, right: 0.0, bottom: 0.0 } }) { v => words_button(mut v, "b", if s.popular_all { s.t("See less") } else { s.t("See more") }, type_of(14.5, HALF, DIM), .Popular) }
                                 } else if k < all { draw_liked(mut v, look, s, l) } else if k - all < l.shelves.len() { draw_shelf(mut v, look, s, l.shelves[k - all], true) }
                             }
                             .Shelf { .. } => if s.open_shelf() is .Some(x) { draw_cards(mut v, look, s, x, k * cards(s.inner_w()).0) }
@@ -132,7 +132,7 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
                 unseen(mut v, "ground", l.name, ui.Style { bg: .Some(tint) }, .Nothing)
                 v.row("in", ui.Box { h: .Fill, gap: 14.0, align: .Center, pad: ui.Insets { left: 32.0, top: 0.0, right: 32.0, bottom: 4.0 } }) { v =>
                     round_play(mut v, look, "play", s, l.uri, 46.0)
-                    line(mut v, "t", l.name, .Fill, type_of(23.0, BOLD, 0xffffff))
+                    line(mut v, "t", s.named(l.uri, l.name), .Fill, type_of(23.0, BOLD, 0xffffff))
                 }
             }
             if s.titles_stick() { v.stack("titles", ui.Box { h: px(HEAD) }) { v =>
@@ -148,8 +148,8 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
             draw_ask(mut v, s)
             return
         }
-        icon(mut v, s.way(), "back", "chevron.left", "Back", 32.0, 15.0, if s.back.is_empty() { 0x4a4143 } else { TEXT }, .Back)
-        icon(mut v, s.way(), "on", "chevron.right", "Forward", 32.0, 15.0, if s.ahead.is_empty() { 0x4a4143 } else { TEXT }, .Ahead)
+        icon(mut v, s.way(), "back", "chevron.left", s.t("Back"), 32.0, 15.0, if s.back.is_empty() { 0x4a4143 } else { TEXT }, .Back)
+        icon(mut v, s.way(), "on", "chevron.right", s.t("Forward"), 32.0, 15.0, if s.ahead.is_empty() { 0x4a4143 } else { TEXT }, .Ahead)
         // In the middle of the page, whatever stands beside it.
         v.spacer("s", px((s.main_w() - s.ask_w()) * 0.5 - 96.0), px(1.0))
         draw_ask(mut v, s)
@@ -157,10 +157,10 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
         if s.offline {
             v.row("off", ui.Box { w: .Hug, h: px(28.0), gap: 7.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(BLOOD, 0.22)) }) }) { v =>
                 symbol(mut v, s.way(), "i", "wifi.slash", 14.0, 11.0, 2, ink(BRIGHT))
-                v.text("t", "Offline", v.style(type_of(14.0, HALF, BRIGHT)))
+                v.text("t", s.t("Offline"), v.style(type_of(14.0, HALF, BRIGHT)))
             }
         }
-        icon(mut v, s.way(), "cmd", "command", "Commands", 32.0, 13.0, DIM, .Palette)
+        icon(mut v, s.way(), "cmd", "command", s.t("Commands"), 32.0, 13.0, DIM, .Palette)
     }
     v.on_input { move e => match e.kind {
         .Down { button: .Left, clicks } => .Send(.Drag(clicks == 2))
@@ -175,10 +175,10 @@ fn round_play(mut v: ui.View<Msg>, look: Look, key: str, s: State, uri: str, siz
     let on = mine && s.play.on
     let st = v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLOOD)), shadow_blur: size * 0.4, shadow_dy: 4.0, shadow_alpha: 0.4 })
     v.stack(key, ui.Box { w: px(size), h: px(size), style: st }) { v =>
-        unseen(mut v, "b", if on { "Pause" } else { "Play" }, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.14)), pressed_bg: .Some(ink(0x000000, 0.2)) }, if mine { .Toggle } else { .PlayList { uri: uri.clone(), mixed: false } })
+        unseen(mut v, "b", if on { s.t("Pause") } else { s.t("Play") }, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.14)), pressed_bg: .Some(ink(0x000000, 0.2)) }, if mine { .Toggle } else { .PlayList { uri: uri.clone(), mixed: false } })
         sign(mut v, look, "i", if on { "pause" } else { "play" }, size, size * 0.46, 0xffffff, true)
     }
-    tip(mut v, if on { "Pause" } else { "Play" }, (!s.rolling && v.hover_within(v.scope_id().child(key))))
+    tip(mut v, if on { s.t("Pause") } else { s.t("Play") }, (!s.rolling && v.hover_within(v.scope_id().child(key))))
 }
 
 /// The largest type in which `text` fits on one line of `w`, of a poster's sizes.
@@ -197,7 +197,7 @@ fn draw_hero(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
         draw_head(mut v, look, s, w, l, true)
     } else {
         if s.no_list == s.place.key() {
-            v.col("bad", ui.Box { h: .Fill, justify: .Center }) { v => nothing(mut v, s.way(), "n", "exclamationmark.circle", s.no_list_why) { v => pill(mut v, "again", "Try again", "", false, .Retry) } }
+            v.col("bad", ui.Box { h: .Fill, justify: .Center }) { v => nothing(mut v, s.way(), "n", "exclamationmark.circle", s.sentence(s.no_list_why)) { v => pill(mut v, "again", s.t("Try again"), "", false, .Retry) } }
             return
         }
         v.col("wait", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => spinner(mut v, "s", 48.0, ink(BLOOD)) }
@@ -212,7 +212,7 @@ fn draw_head(mut v: ui.View<Msg>, look: Look, s: State, w: f32, l: List, early: 
     let wide = round && l.banner != "none"
     let up = s.hero_h() - 92.0
     if wide { draw_banner(mut v, look, s, w, up, l.banner) }
-    let kind = match sort { .Album => if l.note.is_empty() { "Album" } else { l.note }, .Artist => "Artist", .Show => "Podcast", .Local => "Your files", .Radio => "Radio", .Liked => "Playlist", .Playlist => "Playlist" }
+    let kind = match sort { .Album => if l.note.is_empty() { s.t("Album") } else { s.t(l.note) }, .Artist => s.t("Artist"), .Show => s.t("Podcast"), .Local => s.t("Your files"), .Radio => s.t("Radio"), .Liked => s.t("Playlist"), .Playlist => s.t("Playlist") }
     let art: f32 = if w < 600.0 { 124.0 } else { 208.0 }
     let room = if wide { w - 64.0 } else { w - 64.0 - art - 28.0 }
     v.col("hero", ui.Box { h: .Fill, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v =>
@@ -222,8 +222,9 @@ fn draw_head(mut v: ui.View<Msg>, look: Look, s: State, w: f32, l: List, early: 
             } }
             v.col("words", ui.Box { gap: 0.0, justify: .End }) { v =>
                 line(mut v, "kind", kind, .Fill, type_of(14.5, MEDIUM, 0xd9cfd0))
-                let size = fit(mut v, look, l.name, room)
-                v.text_box("name", l.name, .Fill, px(size * 1.24), v.style(type_of(size, TITLES, 0xffffff)))
+                let name = s.named(l.uri, l.name)
+                let size = fit(mut v, look, name, room)
+                v.text_box("name", name, .Fill, px(size * 1.24), v.style(type_of(size, TITLES, 0xffffff)))
                 v.describe_heading()
                 if !l.about.is_empty() { line(mut v, "about", l.about, .Fill, type_of(14.5, REGULAR, 0xb9adaf)) }
                 v.spacer("s", .Fill, px(4.0))
@@ -231,8 +232,8 @@ fn draw_head(mut v: ui.View<Msg>, look: Look, s: State, w: f32, l: List, early: 
                     if !l.by.is_empty() && !round { words_button(mut v, "by", l.by, type_of(14.5, HALF, TEXT), .Open(.Card(l.by_uri.clone()))) }
                     let ms = l.ms(s.lib.songs)
                     let part = l.rows.len() < l.total
-                    let songs_ = if sort is .Show { if l.total == 1 { "1 episode" } else { "${count(l.total)} episodes" } } else { songs(l.total) }
-                    let facts = if early { "" } else if l.total == 0 { "Nothing in here yet" } else if part { "$songs_, reading ${count(l.rows.len())}${if s.sorted() is .Some(_) { "; sorted when all are here" } else { "" }}" } else { "$songs_, ${length(ms)}" }
+                    let songs_ = if sort is .Show { s.episodes(l.total) } else { s.songs(l.total) }
+                    let facts = if early { "" } else if l.total == 0 { s.t("Nothing in here yet") } else if part { "${s.with("{}, reading {2}", songs_, s.count(l.rows.len()))}${if s.sorted() is .Some(_) { s.t("; sorted when all are here") } else { "" }}" } else { "$songs_, ${s.length(ms)}" }
                     line(mut v, "n", facts, .Fill, type_of(14.5, REGULAR, 0xb9adaf))
                 } }
             }
@@ -240,18 +241,18 @@ fn draw_head(mut v: ui.View<Msg>, look: Look, s: State, w: f32, l: List, early: 
         if early { v.row("wait", ui.Box { h: .Fill, align: .Center, pad: ui.Insets.xy(3.0, 0.0) }) { v => spinner(mut v, "s", 48.0, ink(BLOOD)) } } else { v.row("deeds", ui.Box { h: .Fill, gap: 10.0, align: .Center }) { v =>
             round_play(mut v, look, "play", s, l.uri, 54.0)
             v.spacer("s", px(4.0), px(1.0))
-            switch(mut v, s.way(), "mix", "shuffle", if s.queue.shuffle { "Shuffle is on" } else { "Shuffle" }, lamp(s.queue.shuffle), 40.0, 19.0, .Shuffle)
+            switch(mut v, s.way(), "mix", "shuffle", if s.queue.shuffle { s.t("Shuffle is on") } else { s.t("Shuffle") }, lamp(s.queue.shuffle), 40.0, 19.0, .Shuffle)
             if (sort is .Playlist | .Album | .Artist | .Show) && !l.can_rename {
                 let have = s.lib.side.any({ x => x.uri == l.uri })
-                icon(mut v, s.way(), "follow", if have { "checkmark.circle.fill" } else { "plus.circle" }, if have { "In your library" } else { "Add to your library" }, 40.0, 20.0, if have { BLOOD } else { DIM }, .Act(.Follow))
+                icon(mut v, s.way(), "follow", if have { "checkmark.circle.fill" } else { "plus.circle" }, if have { s.t("In your library") } else { s.t("Add to your library") }, 40.0, 20.0, if have { BLOOD } else { DIM }, .Act(.Follow))
             }
-            if sort is .Local { pill(mut v, "folder", "Add a folder", "folder.badge.plus", false, .AddFolder) }
-            icon(mut v, s.way(), "more", "ellipsis", "More", 40.0, 18.0, DIM, .RightClick { on: .Card(l.uri.clone()), x: s.side_w() + 180.0, y: up + 56.0 - s.off() })
+            if sort is .Local { pill(mut v, "folder", s.t("Add a folder"), "folder.badge.plus", false, .AddFolder) }
+            icon(mut v, s.way(), "more", "ellipsis", s.t("More"), 40.0, 18.0, DIM, .RightClick { on: .Card(l.uri.clone()), x: s.side_w() + 180.0, y: up + 56.0 - s.off() })
             v.space()
             if s.filtering {
-                field(mut v, s.way(), "filter", "Find in this list", s.filter, 220.0, "magnifyingglass") { move t => .Filter(t) }
+                field(mut v, s.way(), "filter", s.t("Find in this list"), s.filter, 220.0, "magnifyingglass") { move t => .Filter(t) }
             } else {
-                icon(mut v, s.way(), "find", "magnifyingglass", "Find in this list", 40.0, 16.0, DIM, .FilterOpen)
+                icon(mut v, s.way(), "find", "magnifyingglass", s.t("Find in this list"), 40.0, 16.0, DIM, .FilterOpen)
             }
         } }
     }
@@ -269,14 +270,14 @@ fn draw_titles(mut v: ui.View<Msg>, s: State) {
     if s.place is .Search {
         v.col("t", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 32.0, top: 0.0, right: 32.0, bottom: 10.0 } }) { v =>
             v.row("r", ui.Box { align: .End }) { v =>
-                line(mut v, "songs", "Songs", .Fill, type_of(23.0, HALF, TEXT))
-                if s.found.songs.len() > 5 { words_button(mut v, "all", if s.found.whole { "Show less" } else { "Show all ${s.found.songs.len()}" }, type_of(14.5, REGULAR, DIM), .FoundWhole) }
+                line(mut v, "songs", s.t("Songs"), .Fill, type_of(23.0, HALF, TEXT))
+                if s.found.songs.len() > 5 { words_button(mut v, "all", if s.found.whole { s.t("Show less") } else { s.with("Show all {}", "${s.found.songs.len()}") }, type_of(14.5, REGULAR, DIM), .FoundWhole) }
             }
         }
         return
     }
     if s.on_artist() {
-        v.col("t", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 32.0, top: 0.0, right: 32.0, bottom: 16.0 } }) { v => line(mut v, "popular", "Popular", .Fill, type_of(23.0, HALF, TEXT)) }
+        v.col("t", ui.Box { h: .Fill, justify: .End, pad: ui.Insets { left: 32.0, top: 0.0, right: 32.0, bottom: 16.0 } }) { v => line(mut v, "popular", s.t("Popular"), .Fill, type_of(23.0, HALF, TEXT)) }
         return
     }
     let st = type_of(13.0, REGULAR, FAINT)
@@ -287,11 +288,11 @@ fn draw_titles(mut v: ui.View<Msg>, s: State) {
             v.text_box("n", "#", px(s.number_w()), px(19.0), v.style(ui.Style { text_align: .Some(.Center), ..st }))
             let now = s.sorted()
             let by_artist = now is .Some(n) && (n.by is .Artist)
-            draw_title(mut v, s, "t", if by_artist { "Artist" } else { "Title" }, .Fill, if by_artist { .Artist } else { .Title })
-            if wide { draw_title(mut v, s, "a", "Album", px(s.main_w() * 0.26), .Album) }
-            if wide && s.dated() { draw_title(mut v, s, "d", "Date added", px(108.0), .Added) }
+            draw_title(mut v, s, "t", if by_artist { s.t("Artist") } else { s.t("Title") }, .Fill, if by_artist { .Artist } else { .Title })
+            if wide { draw_title(mut v, s, "a", s.t("Album"), px(s.main_w() * 0.26), .Album) }
+            if wide && s.dated() { draw_title(mut v, s, "d", s.t("Date added"), px(108.0), .Added) }
             v.spacer("s", px(if tight { 34.0 } else { 80.0 }), px(1.0))
-            draw_title(mut v, s, "c", "Duration", px(if tight { 40.0 } else { 56.0 }), .Length)
+            draw_title(mut v, s, "c", s.t("Duration"), px(if tight { 40.0 } else { 56.0 }), .Length)
             if !tight { v.spacer("e", px(26.0), px(1.0)) }
         }
         v.rect("l", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
@@ -318,8 +319,8 @@ fn draw_title(mut v: ui.View<Msg>, s: State, key: str, name: str, w: ui.Sizing, 
         }
         if sorts {
             let next = sorted_next(s.sorted(), col)
-            let way = if next is .Some(n) { "${title_word(n.by)}, ${if n.down { "downwards" } else { "upwards" }}" } else { "the list's own order" }
-            unseen(mut v, "b", "$name${if now is .Some(n) { if n.down { ", sorted downwards" } else { ", sorted upwards" } } else { "" }}. Sorts by $way", ui.Style { bg: .Some(ui.Color.clear()), radius: 4.0 }, .SortBy(col))
+            let way = if next is .Some(n) { "${s.t(title_word(n.by))}, ${s.t(if n.down { "downwards" } else { "upwards" })}" } else { s.t("the list's own order") }
+            unseen(mut v, "b", "$name${if now is .Some(n) { s.t(if n.down { ", sorted downwards" } else { ", sorted upwards" }) } else { "" }}${s.with(". Sorts by {}", way)}", ui.Style { bg: .Some(ui.Color.clear()), radius: 4.0 }, .SortBy(col))
         }
     }
 }
@@ -357,9 +358,9 @@ fn draw_song(mut v: ui.View<Msg>, look: Look, s: State, i: u64, w: f32) {
             // For VoiceOver a row is one thing, which plays the song; its words by themselves would be six.
             v.decorative()
             v.stack("n", ui.Box { w: px(number), h: px(30.0) }) { v =>
-                if !hot && !dead { unseen(mut v, "a", "Play ${song.name}, ${song.by}, ${clock(song.ms)}", ui.Style { bg: .Some(ui.Color.clear()) }, if playing { .Toggle } else { .Open(.Row(i)) }) }
+                if !hot && !dead { unseen(mut v, "a", "${s.t("Play")} ${song.name}, ${song.by}, ${clock(song.ms)}", ui.Style { bg: .Some(ui.Color.clear()) }, if playing { .Toggle } else { .Open(.Row(i)) }) }
                 if hot && !dead {
-                    icon(mut v, s.way(), "p", if playing && s.play.on { "pause.fill" } else { "play.fill" }, if playing && s.play.on { "Pause" } else { "Play ${song.name}" }, 30.0, 13.0, TEXT, if playing { .Toggle } else { .Open(.Row(i)) })
+                    icon(mut v, s.way(), "p", if playing && s.play.on { "pause.fill" } else { "play.fill" }, if playing && s.play.on { s.t("Pause") } else { "${s.t("Play")} ${song.name}" }, 30.0, 13.0, TEXT, if playing { .Toggle } else { .Open(.Row(i)) })
                 } else if playing {
                     symbol(mut v, s.way(), "on", if s.play.on { "waveform" } else { "pause.fill" }, 30.0, 14.0, 1, ink(BLOOD))
                 } else {
@@ -378,8 +379,8 @@ fn draw_song(mut v: ui.View<Msg>, look: Look, s: State, i: u64, w: f32) {
                 }
             }
             if wide { v.row("al", ui.Box { w: px(w * 0.26) }) { v => words_button(mut v, "a", song.album, type_of(14.5, REGULAR, DIM), .Go(.List(song.album_uri.clone()))) } }
-            if wide && added > 0 { line(mut v, "d", ago(added, s.today_ms), px(108.0), type_of(14.0, REGULAR, FAINT)) }
-            if tight {} else if hot && !song.is_local() { icon(mut v, s.way(), "add", "plus.circle", "Add to playlist", 32.0, 17.0, DIM, .Adder { songs: [n], x: s.side_w() + w - 260.0, y: s.page().top_of_row(i) - s.off() + 40.0 }) } else { v.spacer("add", px(32.0), px(1.0)) }
+            if wide && added > 0 { line(mut v, "d", s.ago(added), px(108.0), type_of(14.0, REGULAR, FAINT)) }
+            if tight {} else if hot && !song.is_local() { icon(mut v, s.way(), "add", "plus.circle", s.t("Add to playlist"), 32.0, 17.0, DIM, .Adder { songs: [n], x: s.side_w() + w - 260.0, y: s.page().top_of_row(i) - s.off() + 40.0 }) } else { v.spacer("add", px(32.0), px(1.0)) }
             let on = s.lib.liked.contains(n)
             if on || hot {
                 heart(mut v, look, s, "h", on, 34.0, 17.0, .Like(n))
@@ -387,10 +388,13 @@ fn draw_song(mut v: ui.View<Msg>, look: Look, s: State, i: u64, w: f32) {
                 v.spacer("h", px(34.0), px(1.0))
             }
             v.text_box("l", clock(song.ms), px(if tight { 40.0 } else { 56.0 }), px(20.0), v.style(ui.Style { color: .Some(ink(FAINT)), font: ui.Font.aligned(14.0, DIGITS, .Right) }))
-            if tight {} else if hot { icon(mut v, s.way(), "m", "ellipsis", "More", 26.0, 14.0, DIM, .RightClick { on: .Row(i), x: s.side_w() + w - 60.0, y: s.page().top_of_row(i) - s.off() + 40.0 }) } else { v.spacer("m", px(26.0), px(1.0)) }
+            if tight {} else if hot { icon(mut v, s.way(), "m", "ellipsis", s.t("More"), 26.0, 14.0, DIM, .RightClick { on: .Row(i), x: s.side_w() + w - 60.0, y: s.page().top_of_row(i) - s.off() + 40.0 }) } else { v.spacer("m", px(26.0), px(1.0)) }
         }
     }
 }
+
+/// Our own shelves are translated; "More by" has the artist in it.
+fn State.shelf_name(s: State, en: str) -> str { if en.starts_with("More by ") { s.with("More by {}", en[8..en.len()]) } else { s.t(en) } }
 
 /// "3 days ago" for a week, then the day.
 fn ago(ms: i64, today_ms: i64) -> str {
@@ -405,7 +409,7 @@ fn ago(ms: i64, today_ms: i64) -> str {
 
 /// The way to an artist's songs that are liked.
 fn draw_liked(mut v: ui.View<Msg>, look: Look, s: State, l: List) {
-    v.col("title", ui.Box { h: px(74.0), justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 16.0 } }) { v => line(mut v, "t", "You liked", .Fill, type_of(23.0, HALF, TEXT)) }
+    v.col("title", ui.Box { h: px(74.0), justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 16.0 } }) { v => line(mut v, "t", s.t("You liked"), .Fill, type_of(23.0, HALF, TEXT)) }
     v.row("liked", ui.Box { h: px(88.0), gap: 18.0, align: .Center }) { v =>
         v.on_click(.Go(.List("$LIKED_BY${l.uri}")))
         v.stack("art", ui.Box { w: px(88.0), h: px(88.0) }) { v =>
@@ -413,8 +417,8 @@ fn draw_liked(mut v: ui.View<Msg>, look: Look, s: State, l: List) {
             v.col("h", ui.Box { h: .Fill, align: .End, justify: .End }) { v => symbol(mut v, s.way(), "i", "heart.fill", 26.0, 18.0, 2, ink(BRIGHT)) }
         }
         v.col("w", ui.Box { gap: 2.0 }) { v =>
-            line(mut v, "n", songs(s.liked_here), .Fill, type_of(16.5, HALF, TEXT))
-            line(mut v, "b", "By ${l.name}", .Fill, type_of(14.5, REGULAR, DIM))
+            line(mut v, "n", s.songs(s.liked_here), .Fill, type_of(16.5, HALF, TEXT))
+            line(mut v, "b", s.with("By {}", l.name), .Fill, type_of(14.5, REGULAR, DIM))
         }
     }
 }
@@ -446,7 +450,7 @@ fn draw_cards(mut v: ui.View<Msg>, look: Look, s: State, x: Shelf, i: u64) {
 fn draw_shelf_head(mut v: ui.View<Msg>, look: Look, s: State, of: str, name: str) {
     v.col("h", ui.Box { h: .Fill, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v =>
         words_button(mut v, "of", if s.lib.list(of) is .Some(l) { l.name.clone() } else { "" }, type_of(14.5, HALF, DIM), .Go(.List(of.clone())))
-        v.text_box("t", name, .Fill, px(60.0), v.style(type_of(42.0 * look.title, TITLES, 0xffffff)))
+        v.text_box("t", s.t(name), .Fill, px(60.0), v.style(type_of(42.0 * look.title, TITLES, 0xffffff)))
         v.describe_heading()
     }
 }
@@ -454,8 +458,8 @@ fn draw_shelf_head(mut v: ui.View<Msg>, look: Look, s: State, of: str, name: str
 /// A shelf's first line of covers; with `more`, a way to all of them if there are any more.
 fn draw_shelf(mut v: ui.View<Msg>, look: Look, s: State, x: Shelf, more: bool) {
     v.row("title", ui.Box { h: px(62.0), gap: 16.0, align: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 14.0 } }) { v =>
-        line(mut v, "t", x.name, .Fill, type_of(23.0, HALF, TEXT))
-        if more && x.cards.len() > cards(s.inner_w()).0 && s.place is .List(u) { words_button(mut v, "all", "Show all", type_of(14.5, HALF, DIM), .Go(.Shelf { of: u.clone(), name: x.name.clone() })) }
+        line(mut v, "t", s.shelf_name(x.name), .Fill, type_of(23.0, HALF, TEXT))
+        if more && x.cards.len() > cards(s.inner_w()).0 && s.place is .List(u) { words_button(mut v, "all", s.t("Show all"), type_of(14.5, HALF, DIM), .Go(.Shelf { of: u.clone(), name: x.name.clone() })) }
     }
     draw_cards(mut v, look, s, x, 0)
 }
@@ -474,8 +478,8 @@ fn draw_card(mut v: ui.View<Msg>, look: Look, s: State, j: u64, c: Card, size: f
         }
         v.spacer("s", .Fill, px(9.0))
         let mid = v.style(ui.Style { text_align: .Some(if round { .Center } else { .Left }), ..type_of(16.0, MEDIUM, if s.queue.from == c.uri { BRIGHT } else { TEXT }) })
-        v.text_box("t", c.name, .Fill, px(20.0), mid)
-        let under = if round { "Artist" } else if c.by.is_empty() { c.note } else if c.note.is_empty() { c.by } else { "${c.note}, ${c.by}" }
+        v.text_box("t", s.named(c.uri, c.name), .Fill, px(20.0), mid)
+        let under = if round { s.t("Artist") } else if c.by.is_empty() { s.t(c.note) } else if c.note.is_empty() { c.by.clone() } else { "${s.t(c.note)}, ${c.by}" }
         v.text_box("b", under, .Fill, px(21.0), v.style(ui.Style { text_align: .Some(if round { .Center } else { .Left }), ..type_of(14.0, REGULAR, DIM) }))
     }
     v.on_input { move e => spot_input(e, .Card(c.uri.clone()), .Scroll(wheel_of(e)), s.drag is .Some(_)) }

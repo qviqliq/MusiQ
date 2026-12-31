@@ -1,4 +1,4 @@
-/// Bloodify without a window or a sound, for proofs from the command line:
+/// MusiQ without a window or a sound, for proofs from the command line:
 /// `bloodify.fake.main HOME SCENE MS [PICTURE]`. With `FAKE_PORT` and `FAKE_KEY` it talks to the pretended Spotify of
 /// `librespot/fake`; without them it has the made-up library.
 namespace bloodify
@@ -21,6 +21,9 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
         }
         "stage" => [(600, .Stage(true))]
         "words" => [(600, .Stage(true)), (700, .StageWords)]
+        // The columns at the foot of the player, with a file of this PC.
+        "columns" => [(2500, .PlayList { uri: LOCAL, mixed: false })]
+        "files" => [(2500, .PlayList { uri: LOCAL, mixed: false }), (3000, .Stage(true))]
         // Plays the liked songs of the pretended Spotify.
         "play" => [(2500, .PlayList { uri: LIKED, mixed: false })]
         "next" => [(2500, .PlayList { uri: LIKED, mixed: false }), (4500, .Next), (6000, .Next)]
@@ -48,6 +51,9 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
         "return" => [(2500, .PlayList { uri: LIKED, mixed: false }), (12000, .Next), (16000, .Previous), (16500, .Previous)]
         // For a network that goes at 12.5 s: to the next song, and back.
         "goneback" => [(2500, .PlayList { uri: LIKED, mixed: false }), (30_000, .Next), (38_000, .Previous), (38_300, .Previous)]
+        // The settings that change the whole window while it runs.
+        "glass" => [(1000, .Go(.Settings)), (1500, .GlassOn), (2000, .Speak(.English)), (2500, .Speak(.Russian))]
+        "english" => [(1000, .Go(.Settings)), (1500, .GlassOn), (2000, .GlassOn), (2500, .Speak(.Russian)), (3000, .Speak(.English))]
         "pause" => [(2500, .PlayList { uri: LIKED, mixed: false }), (3500, .Toggle)]
         "end" => [(2500, .PlayList { uri: LIKED, mixed: false }), (3500, .Seek(0.97))]
         "big" => [(2500, .Open(.Side(4)))]
@@ -64,12 +70,13 @@ pub fn scene(name: str) -> Vec<(u64, Msg)> {
 namespace bloodify.fake
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, ui.MacUnsafeHost, bloodify.MacAny, bloodify.MacWindow, visuals.metal.Mtl, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, soloist.Mac, librespot.Web.Mac } {
+    provide { std.sys.Host, ui.WindowHost, bloodify.MacAny, bloodify.MacWindow, visuals.d3d.Gpu, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, soloist.Mac, librespot.Web.Mac } {
         let a = std.os.args()
         if a.len() < 3 { return 2 }
         let port = std.num.parse_u64(std.sys.Env.var("FAKE_PORT") ?? "") ?? 0
         let key = std.sys.Env.var("FAKE_KEY") ?? ""
-        let mode = bloodify.Mode { quiet: true, home: a[0].clone(), pretend: port == 0, script: bloodify.scene(a[1]), until_ms: std.num.parse_u64(a[2]) ?? 3000, shot: if a.len() > 3 { a[3].clone() } else { "" } }
+        let narrow = std.sys.Env.var("NARROW") is .Some(_)
+        let mode = bloodify.Mode { quiet: true, w: if narrow { 960.0 } else { 1280.0 }, h: if narrow { 640.0 } else { 820.0 }, home: a[0].clone(), pretend: port == 0, script: bloodify.scene(a[1]), until_ms: std.num.parse_u64(a[2]) ?? 3000, shot: if a.len() > 3 { a[3].clone() } else { "" } }
         mode.hidden = std.sys.Env.var("HIDDEN") is .Some(_)
         if std.sys.Env.var("BIG") is .Some(_) {
             // As large as 2560 x 1440 pixels, on a headless window with two of them to a point.

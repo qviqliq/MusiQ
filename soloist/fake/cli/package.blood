@@ -1,0 +1,6 @@
+/// `soloist.fake` from the command line, for the pretended Soloist.
+Package {
+    name: "solo_fake_cli"
+    entry: "solo_fake_cli.main"
+    deps: [Dep { name: "librespot", allow_ffi: true }, Dep { name: "soloist", allow_ffi: true }]
+}

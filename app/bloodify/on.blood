@@ -253,6 +253,13 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             let p = (try s.back.pop()).ok() ?? Place.Home
             s.show(p)
         } else { s.go(.Equalizer) }
+        .Speak(l) => {
+            s.lang = l
+            s.toasts = []
+            s.tip = Tip {}
+        }
+        .GlassOn => s.glass = !s.glass
+        .ToTray => s.to_tray = !s.to_tray
         .EqOn => {
             s.eq_on = !s.eq_on
             s.tell_eq()
@@ -836,7 +843,7 @@ priv fn State.things(s: State, on: Spot) -> Drag {
     if !d.list.is_empty() {
         if s.lib.list(d.list) is .Some(l) { d.songs = in_order(l, s.order_of(l)) }
         d.label = s.name_of(d.list)
-    } else if d.songs.len() == 1 { d.label = s.lib.songs.get(d.songs[0]).name.clone() } else { d.label = songs(d.songs.len()) }
+    } else if d.songs.len() == 1 { d.label = s.lib.songs.get(d.songs[0]).name.clone() } else { d.label = s.songs(d.songs.len()) }
     d
 }
 
@@ -914,7 +921,7 @@ priv fn State.let_go(mut s: State, x: f32, y: f32, mut cmds: ui.Cmds<Msg>) {
 priv fn State.drop(mut s: State, d: Drag, mut cmds: ui.Cmds<Msg>) {
     match s.target(d) {
         .Nowhere => {}
-        .Shelf { put, .. } => s.change(.Arrange { what: d.list.clone(), put }, "Moved ${d.label}", mut cmds)
+        .Shelf { put, .. } => s.change(.Arrange { what: d.list.clone(), put }, s.with("Moved {}", d.label), mut cmds)
         .List(uri) => s.add_to(uri, d.songs, mut cmds)
         .Before { list, mark, .. } => {
             if d.from == list {
@@ -1053,7 +1060,7 @@ priv fn State.right_click(mut s: State, move on: Spot, x: f32, y: f32) {
             items.push(Choice { label: "View credits", symbol: "info.circle", act: .Credits })
             items.push(Choice { label: "Copy link", symbol: "link", act: .CopyLink, line: true })
         }
-        if d.songs.len() == 1 && local { items.push(Choice { label: "Show in the Finder", symbol: "folder", act: .Reveal, line: true }) }
+        if d.songs.len() == 1 && local { items.push(Choice { label: "Show in Explorer", symbol: "folder", act: .Reveal, line: true }) }
     }
     if items.is_empty() { return }
     s.drag = .None
@@ -1078,7 +1085,7 @@ priv fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) {
         .PlayNext => {
             s.queue.play_next(m.songs)
             s.prepare()
-            s.say(if m.songs.len() == 1 { "Plays next" } else { "${songs(m.songs.len())} play next" }, .Plain, mut cmds)
+            s.say(if m.songs.len() == 1 { "Plays next" } else { s.with("{} play next", s.songs(m.songs.len())) }, .Plain, mut cmds)
         }
         .InLine => {
             s.queue.add(m.songs)
@@ -1099,7 +1106,7 @@ priv fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) {
         .ArtistNo(i) => if m.songs.len() > 0 && i < s.lib.songs.get(m.songs[0]).by_uris.len() { s.go(.List(s.lib.songs.get(m.songs[0]).by_uris[i].clone())) }
         .Remove => if s.open_list() is .Some(l) {
             let uri = l.uri.clone()
-            s.change(.Remove { list: uri, marks: m.marks.clone() }, "Removed ${songs(m.marks.len())}", mut cmds)
+            s.change(.Remove { list: uri, marks: m.marks.clone() }, s.with("Removed {}", s.songs(m.marks.len())), mut cmds)
             s.sel = Set.new()
         }
         .Album => if m.songs.len() > 0 { s.go(.List(s.lib.songs.get(m.songs[0]).album_uri.clone())) }
@@ -1207,10 +1214,10 @@ priv fn State.adder_tick(mut s: State, uri: str, mut cmds: ui.Cmds<Msg>) {
     let all = has.len() == a.songs.len()
     let which = [a.songs[i] for i in 0..a.songs.len() if all || !has.contains(i)]
     if uri == LIKED { s.like(which, mut cmds) } else if all {
-        s.change(.Drop { list: uri.clone(), songs: which }, "Removed from $name", mut cmds)
+        s.change(.Drop { list: uri.clone(), songs: which }, s.with("Removed from {}", name), mut cmds)
     } else {
         let rows = s.new_rows(which)
-        s.change(.Add { list: uri.clone(), rows, before: "" }, "Added to $name", mut cmds)
+        s.change(.Add { list: uri.clone(), rows, before: "" }, s.with("Added to {}", name), mut cmds)
     }
     a.has.insert(uri.clone(), if all { [] } else { [i for i in 0..a.songs.len()] })
     s.adder = .Some(a)
@@ -1287,18 +1294,18 @@ priv fn State.add_to(mut s: State, uri: str, which: Vec<u32>, mut cmds: ui.Cmds<
     if s.lib.list(uri) is .Some(l) { for r in l.rows { have.insert(r.song) } }
     let new = [n for n in which if !have.contains(n) && !s.lib.songs.get(n).is_local()]
     if new.is_empty() {
-        s.say(if which.len() == 1 { "Already in $name" } else { "They are all in $name already" }, .Plain, mut cmds)
+        s.say(if which.len() == 1 { s.with("Already in {}", name) } else { s.with("They are all in {} already", name) }, .Plain, mut cmds)
         return
     }
     let rows = s.new_rows(new)
-    s.change(.Add { list: uri.clone(), rows, before: "" }, "Added ${if new.len() == 1 { "" } else { "${songs(new.len())} " }}to $name", mut cmds)
+    s.change(.Add { list: uri.clone(), rows, before: "" }, if new.len() == 1 { s.with("Added to {}", name) } else { s.with("Added {} to {2}", s.songs(new.len()), name) }, mut cmds)
 }
 
 priv fn State.add_at(mut s: State, uri: str, which: Vec<u32>, before: str, mut cmds: ui.Cmds<Msg>) {
     let rows = s.new_rows([n for n in which if !s.lib.songs.get(n).is_local()])
     if rows.is_empty() { return }
     let n = rows.len()
-    s.change(.Add { list: uri.clone(), rows, before: before.clone() }, "Added ${songs(n)}", mut cmds)
+    s.change(.Add { list: uri.clone(), rows, before: before.clone() }, s.with("Added {}", s.songs(n)), mut cmds)
 }
 
 /// Likes songs, or takes the like back when the first of them has it.
@@ -1327,7 +1334,7 @@ priv fn State.remove_chosen(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let marks = [r.mark.clone() for r in l.rows if s.sel.contains(r.mark)]
     if marks.is_empty() { return }
     let n = marks.len()
-    s.change(.Remove { list: uri, marks }, "Removed ${songs(n)}", mut cmds)
+    s.change(.Remove { list: uri, marks }, s.with("Removed {}", s.songs(n)), mut cmds)
     s.sel = Set.new()
 }
 
@@ -1344,9 +1351,9 @@ priv fn State.dialog_ok(mut s: State, mut cmds: ui.Cmds<Msg>) {
         .Make { name, songs: which } => {
             s.ticket += 1
             let uri = "bloodify:new:${s.ticket}"
-            let called = if name.trim().is_empty() { "New playlist" } else { name.trim() }
+            let called = if name.trim().is_empty() { s.t("New playlist") } else { name.trim() }
             s.lib.fresh(List { uri: uri.clone(), name: called.clone(), by: "you", made: true, can_edit: true, can_rename: true })
-            s.change(.Enter { side: Side { uri: uri.clone(), name: called.clone(), by: "you", made: true, mine: true }, at: 0 }, "Made $called", mut cmds)
+            s.change(.Enter { side: Side { uri: uri.clone(), name: called.clone(), by: "you", made: true, mine: true }, at: 0 }, s.with("Made {}", called), mut cmds)
             if !which.is_empty() {
                 let had = s.undos.len()
                 s.add_to(uri, which, mut cmds)
@@ -1356,7 +1363,7 @@ priv fn State.dialog_ok(mut s: State, mut cmds: ui.Cmds<Msg>) {
         .Words { list, name, about } => if !name.trim().is_empty() { s.change(.Words { list, name: name.trim(), about: about.trim() }, "Saved", mut cmds) }
         .Delete { list, name } => {
             if s.place.key() == list { s.go(.Home) }
-            s.change(.Leave { list }, "Deleted $name", mut cmds)
+            s.change(.Leave { list }, s.with("Deleted {}", name), mut cmds)
         }
         .Keys | .Credits => {}
     }
@@ -1367,7 +1374,7 @@ priv fn State.dialog_ok(mut s: State, mut cmds: ui.Cmds<Msg>) {
 /// A message at the bottom, for five seconds.
 pub fn State.say(mut s: State, text: str, tone: Tone, mut cmds: ui.Cmds<Msg>) {
     s.ticket += 1
-    s.toasts = [Toast { id: s.ticket, text: text.clone(), undo: tone is .Undo, grave: tone is .Grave }]
+    s.toasts = [Toast { id: s.ticket, text: s.sentence(text), undo: tone is .Undo, grave: tone is .Grave }]
     cmds.after(std.time.millis(5000), .Hush(s.ticket))
 }
 

@@ -14,7 +14,7 @@ pub struct Look {
 }
 
 pub struct Player {
-    priv stage: visuals.metal.Stage
+    priv stage: visuals.d3d.Stage
     priv ear: visuals.Ear
     /// The picture the next `step` draws, counted from the song's start.
     priv next: u64
@@ -23,8 +23,8 @@ pub struct Player {
     pub gpu: f64
 }
 
-pub fn Player.open(look: Look, width: u64, height: u64, fps: u64) -> Player needs { visuals.metal.Mtl } fails { Failed } {
-    let stage = try { visuals.metal.Stage.open(look.visual, width, height)? } catch { visuals.metal.NoStage { why } => fail Failed { text: why } }
+pub fn Player.open(look: Look, width: u64, height: u64, fps: u64) -> Player needs { visuals.d3d.Gpu } fails { Failed } {
+    let stage = try { visuals.d3d.Stage.open(look.visual, width, height)? } catch { visuals.d3d.NoStage { why } => fail Failed { text: why } }
     // Nobody waits for a screen here: the rest of the computer goes first.
     stage.gentle = true
     stage.limit = 0.5
@@ -52,20 +52,20 @@ priv fn Player.listen(mut p: Player, song: [f32]) {
     }
 }
 
-pub fn Player.step(mut p: Player, look: Look, song: [f32]) needs { visuals.metal.Mtl } fails { Failed } {
+pub fn Player.step(mut p: Player, look: Look, song: [f32]) needs { visuals.d3d.Gpu } fails { Failed } {
     p.next += 1
     p.listen(song)
     let time = p.next.to_f32() / p.fps.to_f32()
     let now = p.ear.signals()
     now.pace = 60.0 / p.fps.to_f32()
     let params = try { look.visual.pack(look.set, look.tokens, now)? } catch { visuals.Problem { what, .. } => fail Failed { text: what } }
-    p.gpu = try { p.stage.draw(p.ear, params, time, .None)? } catch { visuals.metal.NoStage { why } => fail Failed { text: why } }
+    p.gpu = try { p.stage.draw(p.ear, params, time)? } catch { visuals.d3d.NoStage { why } => fail Failed { text: why } }
 }
 
 /// About how many seconds a picture of that size takes the GPU.
 pub fn Player.guess(p: Player, width: u64, height: u64) -> f64 { p.stage.guess(width, height) }
 
 pub fn Player.at(p: Player) -> u64 { p.next }
-pub fn Player.pixels(p: Player, mut out: Vec<u8>) needs { visuals.metal.Mtl } { p.stage.pixels(mut out) }
+pub fn Player.pixels(p: Player, mut out: Vec<u8>) needs { visuals.d3d.Gpu } { p.stage.pixels(mut out) }
 pub fn Player.signals(p: Player) -> visuals.Signals { p.ear.signals() }
-pub fn Player.close(move p: Player) needs { visuals.metal.Mtl } { visuals.metal.Stage.close(p.stage) }
+pub fn Player.close(move p: Player) needs { visuals.d3d.Gpu } { visuals.d3d.Stage.close(p.stage) }

@@ -21,7 +21,7 @@ fn draw_vein(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
     let x = if apart { 0.0 } else { at * w }
     let thick: f32 = if hot { 6.0 } else { 3.0 }
     v.stack("vein", ui.Box { w: px(w), h: px(16.0) }) { v =>
-        v.button_box("b", "Place in the song", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .SeekBy(10))
+        v.button_box("b", s.t("Place in the song"), .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), font: ui.Font.sized(0.0, 0) }), .SeekBy(10))
         v.describe(0, "${clock(s.play.at_ms)}")
         v.on_drag { e => match e.kind { .Cancel => .None, .End => .Some(.Seek(e.ratio_x())), _ => .Some(.Slide { name: "vein", to: e.ratio_x() }) } }
         v.on_key(.Left, ui.Mods {}, .SeekBy(-5))
@@ -46,19 +46,19 @@ fn draw_vein(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
 fn draw_transport(mut v: ui.View<Msg>, look: Look, s: State, big: f32) {
     let st = v.style(ui.Style { corners: .Circle, bg: .Some(ink(TEXT)), hover_bg: .Some(ink(0xffffff)), pressed_bg: .Some(ink(0xd8cfd0)) })
     v.row("transport", ui.Box { w: .Hug, gap: 10.0, align: .Center }) { v =>
-        if !s.slim() { switch(mut v, s.way(), "mix", "shuffle", if s.queue.shuffle { "Shuffle is on" } else { "Shuffle" }, lamp(s.queue.shuffle), 36.0, 17.0, .Shuffle) }
-        icon(mut v, s.way(), "back", "backward.fill", "Previous", 40.0, 19.0, TEXT, .Previous)
+        if !s.slim() { switch(mut v, s.way(), "mix", "shuffle", if s.queue.shuffle { s.t("Shuffle is on") } else { s.t("Shuffle") }, lamp(s.queue.shuffle), 36.0, 17.0, .Shuffle) }
+        icon(mut v, s.way(), "back", "backward.fill", s.t("Previous"), 40.0, 19.0, TEXT, .Previous)
         v.stack("play", ui.Box { w: px(big), h: px(big), style: st }) { v =>
-            unseen(mut v, "b", if s.play.on { "Pause" } else { "Play" }, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()) }, .Toggle)
+            unseen(mut v, "b", if s.play.on { s.t("Pause") } else { s.t("Play") }, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()) }, .Toggle)
             if s.play.loading {
                 spinner(mut v, "wait", big, ink(BACK))
             } else {
                 sign(mut v, look, "i", if s.play.on { "pause" } else { "play" }, big, big * 0.46, BACK, false)
             }
         }
-        tip(mut v, if s.play.on { "Pause" } else { "Play" }, (!s.rolling && v.hover_within(v.scope_id().child("play"))))
-        icon(mut v, s.way(), "next", "forward.fill", "Next", 40.0, 19.0, TEXT, .Next)
-        if !s.slim() { switch(mut v, s.way(), "again", if s.queue.repeat is .One { "repeat.1" } else { "repeat" }, "Repeat", lamp(!(s.queue.repeat is .Off)), 36.0, 17.0, .Repeat) }
+        tip(mut v, if s.play.on { s.t("Pause") } else { s.t("Play") }, (!s.rolling && v.hover_within(v.scope_id().child("play"))))
+        icon(mut v, s.way(), "next", "forward.fill", s.t("Next"), 40.0, 19.0, TEXT, .Next)
+        if !s.slim() { switch(mut v, s.way(), "again", if s.queue.repeat is .One { "repeat.1" } else { "repeat" }, s.t("Repeat"), lamp(!(s.queue.repeat is .Off)), 36.0, 17.0, .Repeat) }
     }
 }
 
@@ -69,13 +69,42 @@ fn spinner(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color) {
     }
 }
 
+/// Behind everything in the bar, up from its lower edge: strong at the foot, where no words stand, and faint behind them.
+fn draw_columns(mut v: ui.View<Msg>, s: State) {
+    if s.columns.len() < 2 { return }
+    // In glass they stand inside the pane, clear of its round corners.
+    let (side, foot): (f32, f32) = if s.is_glass() { (20.0, 7.0) } else { (0.0, 0.0) }
+    let n = std.num.max(((s.w - side * 2.0) / COLUMN).to_u64(), 2)
+    let each = (s.w - side * 2.0) / n.to_f32()
+    v.row("columns", ui.Box { h: .Fill, align: .End, pad: ui.Insets { left: side, top: 0.0, right: side, bottom: foot } }) { v =>
+        v.decorative()
+        for i in 0..n {
+            let h = std.f32.max(s.column(i.to_f32() / (n - 1).to_f32()) * COLUMN_H, 2.0)
+            v.row_ix(i, ui.Box { w: px(each), h: px(h), justify: .Center }) { v =>
+                let head: f32 = 0.05
+                v.rect("c", ui.Box { w: px(each - 4.0), h: .Fill, style: v.style(ui.Style { radius: 2.0, gradient: .Some(ui.Gradient { from: ink(BRIGHT, head), to: ink(BRIGHT, 0.30), vertical: true }) }) })
+            }
+        }
+    }
+}
+const COLUMN: f32 = 12.0
+const COLUMN_H: f32 = 60.0
+
+/// The height at `x`, 0 to 1 along the row, between the two bands that lie nearest.
+fn State.column(s: State, x: f32) -> f32 {
+    let at = std.f32.clamp(x, 0.0, 1.0) * (s.columns.len() - 1).to_f32()
+    let i = std.num.min(at.to_u64(), s.columns.len() - 2)
+    std.f32.clamp(std.f32.lerp(s.columns[i], s.columns[i + 1], at - i.to_f32()), 0.0, 1.0)
+}
+
 fn draw_bar(mut v: ui.View<Msg>, look: Look, s: State) {
     let side = if s.slim() { std.f32.max(s.w - 212.0, 100.0) } else { std.f32.max((s.w - 330.0) * 0.5, 250.0) }
     let goal = if s.drag is .Some(d) && d.live { s.target(d) is .LineEnd && d.y >= s.h - BAR_H } else { false }
     v.stack("bar", ui.Box { h: px(BAR_H + 6.0), style: v.style(ui.Style { bg: .None }) }) { v =>
         v.col("back", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0 } }) { v =>
-            v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if goal { ink(0x2a0b11) } else { ink(0x0e0a0b) }) }) })
+            v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if goal { ink(0x2a0b11) } else if s.is_glass() { ui.Color.clear() } else { ink(0x0e0a0b) }) }) })
         }
+        draw_columns(mut v, s)
         // Beside the line only the time moves, once a second.
         let at = if s.play.held is .Some(x) { bits(x) } else if look.apart >= 2 { 0 } else { s.play.at_ms / 1000 + 1 }
         if !s.replays() || s.play.loading || goal { draw_parts(mut v, look, s, side) } else if v.begin_memo("parts", stamp([stamp(s.window_stamp(look)), 4, at])) is .Some(g) {
@@ -131,24 +160,24 @@ fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
                 v.col("w", ui.Box { w: .Hug, max_w: std.f32.max(side - if s.slim() { 134.0 } else { 190.0 }, 60.0) }) { v =>
                     words_button(mut v, "t", song.name, type_of(16.0, MEDIUM, TEXT), .Act(.Album))
                     if s.play.loading && s.play.waited >= WAIT_LONG && !song.uri.starts_with("file:") {
-                        line(mut v, "b", if s.play.waited < 12 { "Waiting for Spotify…" } else { "Still waiting for Spotify…" }, .Hug, type_of(14.0, REGULAR, DIM))
+                        line(mut v, "b", if s.play.waited < 12 { s.t("Waiting for Spotify…") } else { s.t("Still waiting for Spotify…") }, .Hug, type_of(14.0, REGULAR, DIM))
                     } else if s.play.trouble.is_empty() {
                         artists(mut v, "b", song, type_of(14.0, REGULAR, DIM), std.f32.max(side - if s.slim() { 134.0 } else { 190.0 }, 60.0))
                     } else {
-                        line(mut v, "b", s.play.trouble, .Hug, type_of(14.0, REGULAR, BRIGHT))
+                        line(mut v, "b", s.sentence(s.play.trouble), .Hug, type_of(14.0, REGULAR, BRIGHT))
                     }
                 }
                 let on = if s.play.song is .Some(n) { s.lib.liked.contains(n) } else { false }
                 heart(mut v, look, s, "like", on, 36.0, 20.0, .LikeNow)
-                if !s.slim() { icon(mut v, s.way(), "add", "plus.circle", "Add to playlist", 36.0, 19.0, DIM, .Adder { songs: [s.play.song ?? 0], x: side - 60.0, y: s.h - BAR_H }) }
+                if !s.slim() { icon(mut v, s.way(), "add", "plus.circle", s.t("Add to playlist"), 36.0, 19.0, DIM, .Adder { songs: [s.play.song ?? 0], x: side - 60.0, y: s.h - BAR_H }) }
             } else {
-                line(mut v, "none", "Nothing plays yet", .Fill, type_of(14.5, REGULAR, FAINT))
+                line(mut v, "none", s.t("Nothing plays yet"), .Fill, type_of(14.5, REGULAR, FAINT))
             }
         }
         v.on_input { move e => match e.kind { .Down { button: .Right, .. } => .Send(.RightClick { on: .Now, x: e.rect.x + e.x, y: e.rect.y + e.y }), _ => .Pass } }
         v.row("mid", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { v => draw_transport(mut v, look, s, 42.0) }
         if s.slim() {
-            v.row("more", ui.Box { w: .Hug, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { v => switch(mut v, s.way(), "line", "queue", "Queue", lamp(s.right is .Queue), 36.0, 18.0, .Show(.Queue)) }
+            v.row("more", ui.Box { w: .Hug, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { v => switch(mut v, s.way(), "line", "queue", s.t("Queue"), lamp(s.right is .Queue), 36.0, 18.0, .Show(.Queue)) }
             return
         }
         v.row("more", ui.Box { w: px(side), gap: 2.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 18.0, bottom: 0.0 } }) { v =>
@@ -160,14 +189,19 @@ fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
                 }
                 v.spacer("sp", px(8.0), px(1.0))
             }
-            switch(mut v, s.way(), "now", "play.square", "Now playing", lamp(s.right is .Now), 36.0, 18.0, .Show(.Now))
-            switch(mut v, s.way(), "words", "quote.bubble", "Lyrics", lamp(s.right is .Lyrics), 36.0, 18.0, .Show(.Lyrics))
-            switch(mut v, s.way(), "line", "queue", "Queue", lamp(s.right is .Queue), 36.0, 18.0, .Show(.Queue))
-            icon(mut v, s.way(), "stage", "sparkles.tv", "Visualizer", 36.0, 18.0, DIM, .Stage(true))
+            switch(mut v, s.way(), "now", "play.square", s.t("Now playing"), lamp(s.right is .Now), 36.0, 18.0, .Show(.Now))
+            switch(mut v, s.way(), "words", "quote.bubble", s.t("Lyrics"), lamp(s.right is .Lyrics), 36.0, 18.0, .Show(.Lyrics))
+            switch(mut v, s.way(), "line", "queue", s.t("Queue"), lamp(s.right is .Queue), 36.0, 18.0, .Show(.Queue))
+            icon(mut v, s.way(), "stage", "sparkles.tv", s.t("Visualizer"), 36.0, 18.0, DIM, .Stage(true))
             v.spacer("s2", px(6.0), px(1.0))
-            icon(mut v, s.way(), "mute", if s.muted || s.volume == 0.0 { "speaker.slash.fill" } else if s.volume < 0.5 { "speaker.wave.1.fill" } else { "speaker.wave.2.fill" }, "Mute", 32.0, 16.0, DIM, .Mute)
-            slider(mut v, s.way(), "volume", "Volume", if s.muted { 0.0 } else { s.volume }, 92.0) { x => .Volume(x) }
+            draw_volume(mut v, s, 92.0)
             v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.VolumeBy(0.0 - dy * 0.0022)) } else { .Pass } }
         }
     }
+}
+
+/// Mute, and how loud. The row it stands in turns the wheel into loudness.
+fn draw_volume(mut v: ui.View<Msg>, s: State, wide: f32) {
+    icon(mut v, s.way(), "mute", if s.muted || s.volume == 0.0 { "speaker.slash.fill" } else if s.volume < 0.5 { "speaker.wave.1.fill" } else { "speaker.wave.2.fill" }, s.t("Mute"), 32.0, 16.0, DIM, .Mute)
+    slider(mut v, s.way(), "volume", s.t("Volume"), if s.muted { 0.0 } else { s.volume }, wide) { x => .Volume(x) }
 }

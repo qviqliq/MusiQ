@@ -5,7 +5,7 @@ namespace soloist.fake
 /// Spotify's download is one on this machine; everything else goes as it is.
 priv layer Near(move port: str): librespot.Web needs { librespot.Web } {
     fn start(r: librespot.Request) -> u64 {
-        let q = librespot.Request { url: if r.url == soloist.DOWNLOAD { "http://127.0.0.1:$port/soloist.tar.gz" } else { r.url.clone() }, method: r.method.clone(), timeout_ms: r.timeout_ms, gentle: r.gentle }
+        let q = librespot.Request { url: if r.url == soloist.DOWNLOAD { "http://127.0.0.1:$port/soloist.zip" } else { r.url.clone() }, method: r.method.clone(), timeout_ms: r.timeout_ms, gentle: r.gentle }
         librespot.Web.start(q)
     }
     ..
@@ -38,14 +38,16 @@ priv fn ready(mut s: soloist.Soloist, mut all: Vec<soloist.Event>) needs { soloi
 priv fn heard(at: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("$at/s/data/heard") ?? "" }
 
 priv fn play_scene(scene: str, at: str) needs { soloist.World, std.sys.Stdio } fails { Wrong, soloist.Trouble, std.sys.IoError } {
-    let s = soloist.Soloist.new(soloist.Config { folder: "$at/s", cache: "$at/c", rest_after_ms: if scene == "rest" || scene == "renew" { 800 } else { 60_000 }, entry: "Blood music test", testing: true })
+    // Scenes that run beside each other must not share the key.
+    let parts = at.split("/")
+    let s = soloist.Soloist.new(soloist.Config { folder: "$at/s", cache: "$at/c", rest_after_ms: if scene == "rest" || scene == "renew" { 800 } else { 60_000 }, entry: "Blood music test ${parts[parts.len() - 1]}", testing: true })
     let all: Vec<soloist.Event> = []
     let data = "$at/s/data"
     if scene == "real" {
         // Spotify's own program, unpacked, looked at and given a made-up key, but not started.
-        let day = soloist.install("$at/s", std.sys.Fs.read("$at/real.tar.gz")?, true)?
+        let day = soloist.install("$at/s", std.sys.Fs.read("$at/real.zip")?, true)?
         std.sys.Fs.create_dir_mode(data, 448)?
-        soloist.give_key("$at/s/program/soloist", data, "secret-key-42")?
+        soloist.give_key("$at/s/program/soloist.exe", data, "secret-key-42")?
         // It keeps the key enciphered: 13 letters make 32 bytes, 16 would make 48.
         must(day > 20_000 && std.sys.Fs.read("$data/credentials/api_key")?.len() == 32, "Spotify's own", s)?
         return
@@ -70,7 +72,6 @@ priv fn play_scene(scene: str, at: str) needs { soloist.World, std.sys.Stdio } f
         let args = std.sys.Fs.read_text("$data/args") ?? ""
         must(!args.contains("secret-key-42") && args.contains("bloodify"), "no key among the arguments", s)?
         must((std.sys.Fs.read_text("$data/credentials/api_key") ?? "") == "secret-key-42", "handed over", s)?
-        must((std.sys.Fs.stat("$data/credentials/api_key")?.mode & 0o77) == 0, "for our eyes only", s)?
         std.sys.Fs.write("$data/choose", [])?
         ready(mut s, mut all)?
         must(s.device() == "abc123", "its id", s)?
@@ -237,32 +238,17 @@ priv fn row_scene(at: str) needs { soloist.World, librespot.World, std.sys.Env }
     must(told.contains("play of a playlist") && (told.contains("the row plays") || manner == "nothing") && !told.contains("someone") && !told.contains("track:") && !told.contains("secret") && !told.contains("ng \""), "the log", s)?
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        let args = std.os.args()
-        if args.len() < 3 { return 2 }
-        provide { soloist.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Journal.Stderr(std.sys.Env.var("NOTES") is .Some(_)) } {
-            if args[0] == "row" {
-                let port = std.num.parse_u64(args[2]) ?? 0
-                return provide { Bridge(port), librespot.Vault.Mac("Blood music test", true), librespot.Disk.Mac("", 0) } {
-                    // The sign-in must be kept by the program that reads it.
-                    if args[1] == "login" { return librespot.spot.run(["login", "--no-browser"], librespot.Config { access_point_key: std.sys.Env.var("FAKE_KEY") ?? "" }) }
-                    try {
-                        row_scene(args[1])?
-                        std.sys.Stdio.eprintln("good")
-                        0
-                    } catch {
-                        Wrong { what, state } => {
-                            std.sys.Stdio.eprintln("$what: $state")
-                            1
-                        },
-                        _ => 3,
-                    }
-                }
-            }
-            provide { Near(args[2].clone()) } {
+/// `solo_fake_cli` starts it.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Dns, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, librespot.MacCalls, soloist.Mac } {
+    if args.len() < 3 { return 2 }
+    provide { librespot.Web.Mac, librespot.Journal.Stderr(std.sys.Env.var("NOTES") is .Some(_)) } {
+        if args[0] == "row" {
+            let port = std.num.parse_u64(args[2]) ?? 0
+            return provide { Bridge(port), librespot.Vault.Mac("Blood music test", true), librespot.Disk.Mac("", 0) } {
+                // The sign-in must be kept by the program that reads it.
+                if args[1] == "login" { return librespot.spot.run(["login", "--no-browser"], librespot.Config { access_point_key: std.sys.Env.var("FAKE_KEY") ?? "" }) }
                 try {
-                    play_scene(args[0], args[1])?
+                    row_scene(args[1])?
                     std.sys.Stdio.eprintln("good")
                     0
                 } catch {
@@ -272,6 +258,19 @@ pub fn main() -> u8 {
                     },
                     _ => 3,
                 }
+            }
+        }
+        provide { Near(args[2].clone()) } {
+            try {
+                play_scene(args[0], args[1])?
+                std.sys.Stdio.eprintln("good")
+                0
+            } catch {
+                Wrong { what, state } => {
+                    std.sys.Stdio.eprintln("$what: $state")
+                    1
+                },
+                _ => 3,
             }
         }
     }

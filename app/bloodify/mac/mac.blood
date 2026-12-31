@@ -1,4 +1,4 @@
-/// `bloodify.m`, as Blood sees it.
+/// `win/bloodify.c` (on a Mac `bloodify.m`), as Blood sees it.
 namespace bloodify
 
 /// What every thread may call.
@@ -6,8 +6,6 @@ pub shareable extern service MacAny {
     fn wake() = "bl_wake"
     fn visible() -> i32 = "bl_visible"
     fn browse(url: [u8]) = "bl_browse"
-    fn textures(w: u64, h: u64, mut out: [u64]) -> i32 = "bl_textures"
-    fn texture_free(t: u64) = "bl_texture_free"
     fn give_back() = "bl_give_back"
     fn step(what: [u8]) = "bl_step"
     fn pid() -> i32 = "bl_pid"
@@ -33,6 +31,8 @@ pub extern service MacWindow {
     fn path(mut out: [u8]) -> u64 = "bl_path"
     fn now(name: [u8], by: [u8], album: [u8], length: f64, at: f64, state: i32) = "bl_now"
     fn art(rgba: [u8], side: u32) = "bl_art"
+    /// The words and the state of the menu beside the clock: see `State.tray`. A Mac has none.
+    fn tray(words: [u8], flags: i32) = "bl_tray"
     fn lights(on: i32) = "bl_lights"
     fn drag(twice: i32) = "bl_drag"
     fn fullscreen() = "bl_fullscreen"
@@ -77,6 +77,8 @@ pub fn said(what: i32, value: f64, s: State) -> Msg {
         9 => .Shuffle
         10 => .Repeat
         11 => .LikeNow
+        12 => .Mute
+        13 => .Volume(value.to_f32())
         20 => .Go(.Settings)
         21 => .NewList
         22 => .AddFolder

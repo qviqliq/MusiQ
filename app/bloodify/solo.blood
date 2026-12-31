@@ -1,5 +1,5 @@
 /// Plays through Spotify's own player, Soloist, for whom Spotify refuses ours. It takes the same orders as the player and
-/// tells the same things, one song at a time: the queue stays Bloodify's. Its thread sleeps until somebody chooses it.
+/// tells the same things, one song at a time: the queue stays MusiQ's. Its thread sleeps until somebody chooses it.
 namespace bloodify
 
 pub enum ToSolo {
@@ -31,7 +31,7 @@ priv linear struct Solo {
     eq: sound.Eq
     block: Vec<f32>
     volume: f64 = 1.0
-    // What plays: Bloodify's number for it, its address here and as Soloist calls it, which may be another release.
+    // What plays: MusiQ's number for it, its address here and as Soloist calls it, which may be another release.
     ticket: u64 = 0
     uri: str = ""
     real: str = ""

@@ -4,7 +4,7 @@ Package {
     entry: "visuals.vis.main"
     deps: [
         Dep { name: "visuals" }
-        Dep { name: "visuals.metal", allow_ffi: true }
+        Dep { name: "visuals.d3d", allow_ffi: true }
         Dep { name: "shader", source: .Blood }
         Dep { name: "image", source: .Blood }
     ]

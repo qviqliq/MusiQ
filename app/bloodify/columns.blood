@@ -1,0 +1,36 @@
+/// The columns that rise and fall with the song at the foot of the player. The window's own thread hears for them, a few
+/// thousand samples at a time, only while the bar is seen and something plays.
+namespace bloodify
+
+/// So long from one picture of them to the next: 30 a second.
+pub const DANCE_MS: i64 = 33
+
+pub struct Dancers { priv hand: Hand, priv at: u64 = 0 }
+
+pub fn Dancers.new() -> Dancers { Dancers { hand: Hand { ear: [], turn: 0, heard: 0, part: [] } } }
+
+/// The heights for the moment `t`, 0 to 1 from the lows to the highs, into `out`. When nothing plays (`on`) they sink to the
+/// ground, and then there are none. True when they have changed.
+pub fn Dancers.turn(mut d: Dancers, on: bool, was: Now, t: u64, ring: std.sync.Mutex<Ring>, mut out: Vec<f32>) -> bool {
+    if !on && out.is_empty() {
+        // Nothing of it stays while nobody looks.
+        if !d.hand.ear.is_empty() { d.hand = Hand { ear: [], turn: 0, heard: 0, part: [] } }
+        return false
+    }
+    if t < d.at + DANCE_MS.to_u64() * 900_000 { return false }
+    let step = std.f64.min((t - d.at).to_f64() / 1e9, 0.1)
+    d.at = t
+    if on {
+        if d.hand.ear.is_empty() { d.hand.ear.push(visuals.Ear.new()) }
+        d.hand.listen(was, t, ring, step, 1.0)
+        out = [x for x in d.hand.ear[0].spectrum()]
+        return true
+    }
+    let top: f32 = 0.0
+    for x in mut out {
+        x *= 0.78
+        top = std.f32.max(top, x)
+    }
+    if top < 0.02 { out = [] }
+    true
+}

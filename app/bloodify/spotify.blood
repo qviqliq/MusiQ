@@ -816,7 +816,7 @@ priv fn Desk.list(mut d: Desk, mut s: librespot.Session, uri: str, news: std.syn
             let l = List { uri: uri.clone(), name: a.name.clone(), cover: best_cover(a.covers) }
             let shelves: Vec<Shelf> = []
             d.show(mut s, l.clone(), rows, news)?
-            // One picture an artist, for as long as Bloodify runs.
+            // One picture an artist, for as long as MusiQ runs.
             l.banner = d.banners.get_cloned(uri) ?? s.banner(u)
             if l.banner.is_empty() { l.banner = "none" } else { d.banners.insert(uri.clone(), l.banner.clone()) }
             d.show(mut s, l.clone(), rows, news)?

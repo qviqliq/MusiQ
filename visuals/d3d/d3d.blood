@@ -1,0 +1,249 @@
+namespace visuals.d3d
+
+// Direct3D 11, called from Blood. Two pictures take turns: the one being drawn, and the last one it may look at. The same as
+// `visuals.metal` for the Mac.
+//
+// The GPU belongs to everything on the screen, and work given to it cannot be called back. So nobody's visual gets a whole
+// picture on trust: a new one draws 64 pixels, then a thousand, then sixteen thousand, and what those took says whether the
+// whole goes in one piece, in tiles with a pause after each, or not at all.
+
+/// `d3d.c`: a program provides it where it starts (`provide { visuals.d3d.Gpu } { ... }`).
+pub shareable extern service Gpu {
+    priv fn open() -> u64 = "vd_open"
+    priv fn close(room: u64) = "vd_close"
+    priv fn shader(room: u64, text: [u8], mut why: [u8]) -> u64 = "vd_shader"
+    priv fn shader_free(s: u64) = "vd_shader_free"
+    priv fn picture(room: u64, w: u32, h: u32, mips: i32) -> u64 = "vd_picture"
+    priv fn picture_free(p: u64) = "vd_picture_free"
+    priv fn out(room: u64, w: u32, h: u32) -> i32 = "vd_out"
+    priv fn black(room: u64, p: u64) = "vd_black"
+    priv fn mips(room: u64, p: u64) = "vd_mips"
+    priv fn heard(room: u64, heard: [f32]) = "vd_heard"
+    priv fn given(room: u64, frame: [u8], params: [u8]) = "vd_given"
+    priv fn piece(room: u64, next: u64, last: u64, shader: u64, x: u32, y: u32, w: u32, h: u32) -> f64 = "vd_piece"
+    priv fn show(room: u64, from: u64, count: u32) -> f64 = "vd_show"
+    priv fn stretch(room: u64, from: u64, to: u64) = "vd_stretch"
+    priv fn read(room: u64, mut out: [u8]) -> i32 = "vd_read"
+    priv fn nap(microseconds: u32) = "vd_nap"
+}
+
+/// Why nothing can be drawn.
+pub struct NoStage { pub why: str }
+
+pub struct Stage {
+    pub width: u64
+    pub height: u64
+    priv room: u64
+    priv draws: u64
+    /// The picture that is drawn and the one before it, in turns. A visual that never looks back has only the first, and a
+    /// speck in place of the other: that is up to 30 MB less.
+    priv pictures: [u64; 2]
+    priv keeps: bool
+    priv turn: u64
+    priv count: u64
+    priv heard: Vec<f32>
+    /// Whether it looks at the last picture blurred, which takes smaller copies of it.
+    priv blurs: bool
+    /// Seconds the GPU took for a pixel lately, 0 for a visual that has not drawn yet.
+    priv each: f64
+    /// The most GPU seconds one picture may take; past it `draw` fails.
+    pub limit: f64
+    /// Leaves the GPU alone after each picture for half the time it took. For work nobody watches live.
+    pub gentle: bool
+}
+
+/// One piece of a picture takes about this long at most, so that windows keep moving.
+priv const PIECE: f64 = 0.006
+/// A picture this quick goes in one piece.
+priv const WHOLE: f64 = 0.012
+/// A piece that takes this long ends the drawing at once.
+priv const TOO_LONG: f64 = 0.25
+
+@derive(Copy)
+priv struct Tile { priv x: u64, priv y: u64, priv w: u64, priv h: u64 }
+
+priv fn shader_of(room: u64, v: visuals.Visual) -> u64 needs { Gpu } fails { NoStage } {
+    let why: [u8; 1024] = [0; 1024]
+    let text = hlsl(v.msl())
+    let made = Gpu.shader(room, std.bytes.of_str(text), mut why)
+    if made == 0 {
+        let n: u64 = 0
+        while n < 1024 && why[n] != 0 { n += 1 }
+        fail NoStage { why: "Direct3D refuses the shader: ${std.text.from_utf8_lossy(why[0..n])}" }
+    }
+    made
+}
+
+priv fn picture(room: u64, w: u64, h: u64, mips: bool) -> u64 needs { Gpu } fails { NoStage } {
+    let made = Gpu.picture(room, w.to_u32(), h.to_u32(), if mips { 1 } else { 0 })
+    if made == 0 { fail NoStage { why: "no room for a picture of $w x $h" } }
+    Gpu.black(room, made)
+    made
+}
+
+/// Room for the picture before, for one that looks at it.
+priv fn behind(room: u64, v: visuals.Visual, width: u64, height: u64) -> u64 needs { Gpu } fails { NoStage } {
+    if v.keeps() { picture(room, width, height, v.blurs())? } else { picture(room, 1, 1, false)? }
+}
+
+/// A place to draw `v` at `width` x `height`, with a black picture behind it.
+pub fn Stage.open(v: visuals.Visual, width: u64, height: u64) -> Stage needs { Gpu } fails { NoStage } {
+    if width == 0 || height == 0 || width > 16384 || height > 16384 { fail NoStage { why: "a picture is 1 to 16384 wide and high" } }
+    let room = Gpu.open()
+    if room == 0 { fail NoStage { why: "this PC has no GPU for Direct3D 11" } }
+    let s = Stage { width, height, room, draws: 0, pictures: [0, 0], keeps: v.keeps(), turn: 0, count: 0, heard: [], blurs: v.blurs(), each: 0.0, limit: 0.25, gentle: false }
+    try {
+        s.draws = shader_of(room, v)?
+        s.pictures[0] = picture(room, width, height, v.blurs())?
+        s.pictures[1] = behind(room, v, width, height)?
+        if Gpu.out(room, width.to_u32(), height.to_u32()) == 0 { fail NoStage { why: "no room for a picture of $width x $height" } }
+    } catch { NoStage { why } => {
+        Stage.close(move s)
+        fail NoStage { why }
+    } }
+    s
+}
+
+/// The same stage with more pixels or fewer. The last picture comes along: a visual that paints on it goes on as if nothing was.
+pub fn Stage.resize(mut s: Stage, width: u64, height: u64) needs { Gpu } fails { NoStage } {
+    if width == s.width && height == s.height { return }
+    if width == 0 || height == 0 || width > 16384 || height > 16384 { fail NoStage { why: "a picture is 1 to 16384 wide and high" } }
+    let a = picture(s.room, width, height, s.blurs)?
+    let b = if s.keeps { picture(s.room, width, height, s.blurs)? } else { picture(s.room, 1, 1, false)? }
+    if Gpu.out(s.room, width.to_u32(), height.to_u32()) == 0 { fail NoStage { why: "no room for a picture of $width x $height" } }
+    if s.keeps {
+        Gpu.stretch(s.room, s.pictures[(s.turn + 1) % 2], b)
+        if s.blurs { Gpu.mips(s.room, b) }
+    }
+    for p in s.pictures { Gpu.picture_free(p) }
+    s.pictures = [a, b]
+    s.turn = 0
+    s.width = width
+    s.height = height
+}
+
+/// Another visual on the same stage; the last picture stays, so one melts into the other.
+pub fn Stage.change(mut s: Stage, v: visuals.Visual) needs { Gpu } fails { NoStage } {
+    let next = shader_of(s.room, v)?
+    Gpu.shader_free(s.draws)
+    s.draws = next
+    if v.blurs() && !s.blurs {
+        // The smaller copies have no room in the pictures there are.
+        let a = picture(s.room, s.width, s.height, true)?
+        let b = behind(s.room, v, s.width, s.height)?
+        for p in s.pictures { Gpu.picture_free(p) }
+        s.pictures = [a, b]
+        s.blurs = true
+        s.keeps = true
+    } else if v.keeps() != s.keeps {
+        let b = behind(s.room, v, s.width, s.height)?
+        Gpu.picture_free(s.pictures[1])
+        s.pictures[1] = b
+        s.keeps = v.keeps()
+        // The first is the last one drawn when it had no other.
+        s.turn = 1
+    }
+    s.blurs = v.blurs()
+    s.each = 0.0
+}
+
+/// Draws the piece `t` of the next picture and waits. Answers the seconds the GPU took.
+priv fn Stage.piece(mut s: Stage, next: u64, last: u64, t: Tile) -> f64 needs { Gpu } fails { NoStage } {
+    let took = Gpu.piece(s.room, next, last, s.draws, t.x.to_u32(), t.y.to_u32(), t.w.to_u32(), t.h.to_u32())
+    if took < 0.0 { fail NoStage { why: "the GPU went away" } }
+    if took > TOO_LONG { fail s.too_slow(took / (t.w * t.h).to_f64()) }
+    took
+}
+
+priv fn Stage.too_slow(s: Stage, each: f64) -> NoStage {
+    let ms = (each * (s.width * s.height).to_f64() * 1000.0).to_u64()
+    NoStage { why: "too slow: a picture of ${s.width}x${s.height} would take about $ms ms, and ${(s.limit * 1000.0).to_u64()} is the limit\n  -> Fewer turns in loops, fewer octaves of noise, fewer calls inside loops." }
+}
+
+/// Finds out what a pixel costs, from small to larger pieces in the middle of the picture.
+priv fn Stage.try_out(mut s: Stage, next: u64, last: u64) needs { Gpu } fails { NoStage } {
+    let area = (s.width * s.height).to_f64()
+    for side in [8u64, 32, 128] {
+        let w = std.num.min(side, s.width)
+        let h = std.num.min(side, s.height)
+        // A few pixels cost more each than many, so the small trials only stop what is far too slow.
+        let doubt: f64 = if side == 8 { 200.0 } else if side == 32 { 8.0 } else { 1.0 }
+        let took = s.piece(next, last, Tile { x: (s.width - w) / 2, y: (s.height - h) / 2, w, h })?
+        // Other programs draw too, and may have held it up: slow is what is slow six times, over
+        // half a second.
+        for k in 0u64..5 {
+            if took / (w * h).to_f64() * area <= s.limit * doubt { break }
+            Gpu.nap((20000 << k).to_u32())
+            took = std.f64.min(took, s.piece(next, last, Tile { x: (s.width - w) / 2, y: (s.height - h) / 2, w, h })?)
+        }
+        s.each = took / (w * h).to_f64()
+        if s.each * area > s.limit * doubt { fail s.too_slow(s.each / doubt) }
+        if took > 0.002 { Gpu.nap((took * 500000.0).to_u32()) }
+    }
+}
+
+/// Draws the next picture at `time` seconds from what `ear` hears; `params` is `Visual.pack`. Answers the seconds the GPU
+/// took. `Stage.pixels` has it then. A visual which
+/// would take longer than `limit` fails with a reason, and is not drawn.
+pub fn Stage.draw(mut s: Stage, ear: visuals.Ear, params: [u8], time: f32) -> f64 needs { Gpu } fails { NoStage } {
+    ear.pack(mut s.heard)
+    Gpu.heard(s.room, s.heard)
+    let i = if s.keeps { s.turn % 2 } else { 0 }
+    let (next, last) = (s.pictures[i], s.pictures[1 - i])
+    Gpu.given(s.room, visuals.pack_frame(s.width, s.height, time, s.count, ear.past_part()), params)
+
+    let area = (s.width * s.height).to_f64()
+    if s.each == 0.0 || s.each * area > s.limit { s.try_out(next, last)? }
+    let took: f64 = 0.0
+    if s.each * area <= WHOLE {
+        took = s.piece(next, last, Tile { x: 0, y: 0, w: s.width, h: s.height })?
+        s.each = std.f64.max(took / area, s.each * 0.9)
+    } else {
+        let y: u64 = 0
+        while y < s.height {
+            if s.each * area > s.limit || took > s.limit { fail s.too_slow(s.each) }
+            // Whole rows when they fit, else a part of one.
+            let fits = std.num.max((PIECE / s.each).to_u64(), 16)
+            let h = std.num.clamp(fits / s.width, 1, s.height - y)
+            let w = if fits >= s.width { s.width } else { fits }
+            let x: u64 = 0
+            let row: f64 = 0.0
+            while x < s.width {
+                let wide = std.num.min(w, s.width - x)
+                let part = s.piece(next, last, Tile { x, y, w: wide, h })?
+                row = std.f64.max(row, part / (wide * h).to_f64())
+                took += part
+                x += wide
+                Gpu.nap(std.num.clamp((part * 500000.0).to_u32(), 100, 4000))
+            }
+            s.each = std.f64.max(row, s.each * 0.9)
+            y += h
+        }
+    }
+
+    if s.blurs { Gpu.mips(s.room, next) }
+    let shown = Gpu.show(s.room, next, (s.count % 4096).to_u32())
+    if shown < 0.0 { fail NoStage { why: "the GPU went away" } }
+    s.count += 1
+    s.turn += 1
+    took += shown
+    if s.gentle { Gpu.nap(std.num.clamp((took * 500000.0).to_u32(), 100, 50000)) }
+    took
+}
+
+/// About how many seconds a picture of `width` x `height` would take, from what the drawn ones took.
+pub fn Stage.guess(s: Stage, width: u64, height: u64) -> f64 { s.each * (width * height).to_f64() }
+
+/// The picture as it would be on the screen: rows from the top, blue, green, red, 255.
+pub fn Stage.pixels(s: Stage, mut out: Vec<u8>) needs { Gpu } {
+    let size = s.width * s.height * 4
+    if out.len() != size { out = Vec.filled(size, 0u8) }
+    let _ = Gpu.read(s.room, mut out)
+}
+
+/// Lets go of everything. The stage draws no more after this.
+pub fn Stage.close(move s: Stage) needs { Gpu } {
+    for p in s.pictures { Gpu.picture_free(p) }
+    Gpu.shader_free(s.draws)
+    Gpu.close(s.room)
+}

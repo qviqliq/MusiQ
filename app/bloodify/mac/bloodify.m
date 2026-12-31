@@ -204,6 +204,8 @@ void bl_hear_others(void (*f)(void)) {
 static void pause_for_others(void) { say(5, 0); }
 
 static NSImage *g_art;
+// Only Windows has a sign beside the clock.
+void bl_tray(const uint8_t *words, uint64_t n, int32_t flags) { (void)words; (void)n; (void)flags; }
 void bl_now(const uint8_t *name, uint64_t nn, const uint8_t *by, uint64_t bn, const uint8_t *album, uint64_t an, double length, double at, int32_t state) {
     @autoreleasepool {
         MPNowPlayingInfoCenter *c = MPNowPlayingInfoCenter.defaultCenter;

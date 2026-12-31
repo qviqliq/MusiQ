@@ -1,4 +1,4 @@
-/// The calls in `mac/run.c`.
+/// The calls in `win/run.c`.
 namespace soloist
 
 pub shareable extern service Mac {
@@ -9,6 +9,8 @@ pub shareable extern service Mac {
     priv fn ended(pid: i32) -> i32 = "so_ended"
     priv fn kill(pid: i32, sig: i32) = "so_kill"
     priv fn runs(pid: i32, path: [u8]) -> i32 = "so_runs"
+    /// 1 when Windows trusts the signature of the program at `path`, and it is Spotify's.
+    priv fn signed(path: [u8]) -> i32 = "so_signed"
 }
 
 /// What this package needs around it. `MacCalls` is for the key's place in the Keychain.

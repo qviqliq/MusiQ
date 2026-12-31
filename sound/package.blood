@@ -13,5 +13,11 @@ Package {
             c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra"]
             frameworks: ["AudioToolbox", "CoreAudio", "CoreFoundation", "Foundation"]
         }
+        windows: Link {
+            c_sources: ["win/files.c", "win/speaker.c", "win/tap.c"]
+            include_dirs: ["win"]
+            c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra", "-Wno-multichar", "-Wno-four-char-constants", "-DNOMINMAX", "-DUNICODE"]
+            libs: ["mfplat", "mfreadwrite", "mfuuid", "wmcodecdspuuid", "propsys", "ole32", "avrt", "uuid", "mmdevapi"]
+        }
     }
 }

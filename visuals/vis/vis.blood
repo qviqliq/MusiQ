@@ -147,7 +147,7 @@ priv fn save_png(path: str, pixels: Vec<u8>, w: u64, h: u64) needs { std.sys.Fs 
 /// Pictures drawn before the one asked for, so that what feeds on the last picture is well on its way.
 priv const WARM: u64 = 360
 
-priv fn shot(name: str, a: Args) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, visuals.metal.Mtl } fails { Failed } {
+priv fn shot(name: str, a: Args) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, visuals.d3d.Gpu } fails { Failed } {
     let look = read_look(name, a)?
     let song = read_song(a)?
     let ats: Vec<u64> = []
@@ -194,7 +194,7 @@ priv fn stem(name: str) -> str {
     if s.ends_with(".wgsl") { s[0..s.len() - 5].clone() } else { s }
 }
 
-priv fn film(name: str, a: Args) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, visuals.metal.Mtl } fails { Failed } {
+priv fn film(name: str, a: Args) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, visuals.d3d.Gpu } fails { Failed } {
     let look = read_look(name, a)?
     let song = read_song(a)?
     let w = if a.width > 0 { a.width / 2 * 2 } else { 1920u64 }
@@ -237,7 +237,7 @@ priv fn film(name: str, a: Args) needs { std.sys.Fs, std.sys.Process, std.sys.St
     say("$out: ${fixed(length, 1)} s, ${w}x$h; drawing took ${fixed((gpu / count.to_f64() * 1000.0).to_f32(), 2)} ms a picture")
 }
 
-priv fn check(name: str, a: Args) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, visuals.metal.Mtl } fails { Failed } {
+priv fn check(name: str, a: Args) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, visuals.d3d.Gpu } fails { Failed } {
     let look = read_look(name, a)?
     let song = read_song(a)?
     let fine = true
@@ -397,7 +397,7 @@ priv fn time(a: Args) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sy
     say("512 frames (11.6 ms): ${fixed(sum / n, 1)} us, ${fixed(sum / n / 116.1, 3)}% of a core; 99 in 100 under ${fixed(each[each.len() * 99 / 100], 0)}, 999 in 1000 under ${fixed(each[each.len() * 999 / 1000], 0)}, worst ${fixed(each[each.len() - 1], 0)} us; signals and pack ${fixed(pictures / n, 1)} us a picture")
 }
 
-priv fn work() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Clock, visuals.metal.Mtl } fails { Failed } {
+priv fn work() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Net, std.sys.Clock, visuals.d3d.Gpu } fails { Failed } {
     let all = std.os.args()
     if all.is_empty() || all[0] == "help" || all[0] == "--help" || all[0] == "-h" {
         say(HELP)
@@ -439,7 +439,7 @@ priv fn work() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Pro
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, visuals.metal.Mtl } {
+    provide { std.sys.Host, visuals.d3d.Gpu } {
         try { work()? } catch {
             Failed { text } => {
                 std.sys.Stdio.eprintln(text)

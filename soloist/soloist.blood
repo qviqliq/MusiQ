@@ -3,11 +3,11 @@
 namespace soloist
 
 pub struct Config {
-    /// "/Users/../Application Support/Bloodify/soloist" and "/Users/../Caches/Bloodify/soloist", written out.
+    /// The folders `soloist` in MusiQ's own and in its cache, written out.
     pub folder: str
     pub cache: str
     /// How it is called in Spotify's list of devices.
-    pub name: str = "Bloodify"
+    pub name: str = "MusiQ"
     /// What it starts with, 0 to 100.
     pub volume: u64 = 60
     /// It then plays at full level always and only says what the volume should be: for someone who takes its sound over.
@@ -15,7 +15,7 @@ pub struct Config {
     /// After so long without a sound it is ended; the next `play` starts it again.
     pub rest_after_ms: u64 = 300_000
     /// Where the key lies. Only a test changes these two.
-    pub entry: str = "Bloodify Soloist"
+    pub entry: str = "MusiQ Soloist"
     pub testing: bool = false
 }
 
@@ -41,11 +41,11 @@ pub fn Trouble.message(t: Trouble) -> str {
     match t {
         .KeyRefused => "Spotify does not accept your Soloist key. Make a new one on Spotify's page and paste it here.",
         .Denied => "Spotify does not let this account use its own player, Soloist, either. Only Spotify can change that.",
-        .Expired => "This version of Soloist has run out, and Spotify has not put out a newer one yet. Is this Mac's date right?",
+        .Expired => "This version of Soloist has run out, and Spotify has not put out a newer one yet. Is this PC's date right?",
         .NotSpotifys => "What was downloaded does not bear Spotify's signature, so it is not used. Try again later.",
         .NoNetwork { why } => "Soloist could not be downloaded from Spotify: $why.",
         .Disk { why } => "Soloist could not be put on the disk: $why.",
-        .Keychain => "Your Soloist key could not be read from the Keychain.",
+        .Keychain => "Your Soloist key could not be read from this PC.",
         .Crashes { why } => "Soloist ended by itself several times ($why).",
     }
 }
@@ -246,7 +246,7 @@ priv fn look_for_build(mut s: Soloist, quiet: bool) needs { World } {
 }
 
 priv fn launch_it(mut s: Soloist, key: str) needs { World } fails { Trouble } {
-    let (data, program) = ("${s.config.folder}/data", "${s.config.folder}/program/soloist")
+    let (data, program) = ("${s.config.folder}/data", "${s.config.folder}/program/$PROGRAM")
     try {
         std.sys.Fs.make_dir_all(s.config.folder)?
         std.sys.Fs.make_dir_all(s.config.cache)?
@@ -283,11 +283,12 @@ priv fn launch_it(mut s: Soloist, key: str) needs { World } fails { Trouble } {
 pub fn give_key(program: str, data: str, key: str) needs { Mac, std.sys.Clock } fails { Trouble } {
     let .Some(c) = launch([program.clone(), "setup-api-key", "--data-dir", data.clone()]) else { fail .Crashes { why: "it can not be started" } }
     let (said, asked, code) = ("", false, -1i32)
-    for _ in 0u64..500 {
+    for i in 0u64..500 {
         code = Mac.ended(c.pid)
         if code >= 0 { break }
         hear(c, mut said)
-        if !asked && said.contains("API key: ") {
+        // Through a pipe it doesn't ask, only listens.
+        if !asked && (i == 10 || said.contains("API key: ")) {
             asked = true
             let _ = Mac.write(c.fd, std.bytes.of_str("$key\n"))
         }
@@ -338,6 +339,12 @@ priv fn fetch_on(mut s: Soloist) needs { World } {
     }
     let why = if status != 0 && status != 200 { "HTTP $status" } else if going is .Failed { librespot.Web.why(f.h) } else if f.packed.len() > MOST_BYTES { "it is far too large" } else if total > 0 && f.packed.len() != total { "it broke off" } else { "" }
     librespot.Web.drop(f.h)
+    if f.quiet && why.is_empty() && (s.child is .Some(_)) {
+        // The old one must end first. While it plays it stays, and another day brings another try.
+        if s.now.status is .Playing | .Buffering { return }
+        put_down(mut s)
+        become(mut s, .Resting)
+    }
     try {
         if !why.is_empty() { fail Trouble.NoNetwork { why } }
         s.day = install(s.config.folder, f.packed, !s.config.testing)?
@@ -354,7 +361,7 @@ priv fn read_lines(mut s: Soloist) needs { World } {
         s.said = s.said[end + 1..].clone()
         if s.debug && known(line) is .Some(w) { log(s, "soloist: $w") }
         if after(line, "device_id=") is .Some(id) { s.device = id }
-        if line.contains("restoring session") { s.patience = std.sys.Clock.now() + 20 * SECOND }
+        if line.contains("estoring session") { s.patience = std.sys.Clock.now() + 20 * SECOND }
         if after(line, "logged in as ") is .Some(name) {
             s.account = name
             s.doubt = false

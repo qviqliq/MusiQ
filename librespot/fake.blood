@@ -215,40 +215,38 @@ priv fn start(song: str, first: bool, fill: bool, config: librespot.Config) need
     std.sys.Stdio.eprintln("${s.account().plan}, ${s.account().country}")
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        let args = std.os.args()
-        let port = std.num.parse_u64(std.sys.Env.var("FAKE_PORT") ?? "") ?? 0
-        let key = std.sys.Env.var("FAKE_KEY") ?? ""
-        if port == 0 {
-            std.sys.Stdio.eprintln("FAKE_PORT names the port of the pretended Spotify")
-            return 2
-        }
-        provide { librespot.MacCalls, librespot.Web.Mac, librespot.Web.Local(port), librespot.Vault.Mac("Blood music test", true), librespot.Disk.Mac(std.sys.Env.var("FAKE_DISK") ?? "", std.num.parse_u64(std.sys.Env.var("FAKE_DISK_MOST") ?? "") ?? 500_000_000), librespot.Journal.Stderr(args.contains("-v")) } {
-            let config = librespot.Config { access_point_key: key }
-            try {
-                if args.len() > 1 && args[0] == "hold" {
-                    hold(std.num.parse_u64(args[1]) ?? 10, config)?
-                    return 0
-                }
-                if args.len() > 0 && args[0] == "connect" {
-                    connect(config)?
-                    return 0
-                }
-                if args.len() > 2 && args[0] == "seek" { return seek(args[1], args[2], config)? }
-                if args.len() > 1 && args[0] == "start" {
-                    start(args[1], args.contains("first"), args.contains("fill"), config)?
-                    return 0
-                }
-                if args.len() > 2 && args[0] == "keep" { return keep(args[1], args[2], if args.len() > 3 { args[3] } else { "" }, config)? }
-            } catch {
-                librespot.Error.KeyRefused => return 3,
-                _ => {
-                    std.sys.Stdio.eprintln("it failed")
-                    return 1
-                },
+/// `spot_fake_cli` starts it.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Dns, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Stdio, librespot.MacCalls } {
+    let port = std.num.parse_u64(std.sys.Env.var("FAKE_PORT") ?? "") ?? 0
+    let key = std.sys.Env.var("FAKE_KEY") ?? ""
+    if port == 0 {
+        std.sys.Stdio.eprintln("FAKE_PORT names the port of the pretended Spotify")
+        return 2
+    }
+    provide { librespot.Web.Mac, librespot.Web.Local(port), librespot.Vault.Mac("Blood music test", true), librespot.Disk.Mac(std.sys.Env.var("FAKE_DISK") ?? "", std.num.parse_u64(std.sys.Env.var("FAKE_DISK_MOST") ?? "") ?? 500_000_000), librespot.Journal.Stderr(args.contains("-v")) } {
+        let config = librespot.Config { access_point_key: key }
+        try {
+            if args.len() > 1 && args[0] == "hold" {
+                hold(std.num.parse_u64(args[1]) ?? 10, config)?
+                return 0
             }
-            librespot.spot.run(args, config)
+            if args.len() > 0 && args[0] == "connect" {
+                connect(config)?
+                return 0
+            }
+            if args.len() > 2 && args[0] == "seek" { return seek(args[1], args[2], config)? }
+            if args.len() > 1 && args[0] == "start" {
+                start(args[1], args.contains("first"), args.contains("fill"), config)?
+                return 0
+            }
+            if args.len() > 2 && args[0] == "keep" { return keep(args[1], args[2], if args.len() > 3 { args[3] } else { "" }, config)? }
+        } catch {
+            librespot.Error.KeyRefused => return 3,
+            _ => {
+                std.sys.Stdio.eprintln("it failed")
+                return 1
+            },
         }
+        librespot.spot.run(args, config)
     }
 }

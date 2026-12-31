@@ -1,0 +1,14 @@
+/// `visuals.d3d`: draws a visual on a PC's GPU, without a window, and hands over its pixels.
+Package {
+    name: "visuals.d3d"
+    deps: [Dep { name: "visuals" }]
+    caps: []
+    ffi: Ffi {
+        symbols: ["vd_*"]
+        windows: Link {
+            c_sources: ["d3d.c"]
+            c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra", "-Wno-multichar", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX", "-DUNICODE"]
+            libs: ["d3d11", "d3dcompiler", "dxguid", "user32"]
+        }
+    }
+}
