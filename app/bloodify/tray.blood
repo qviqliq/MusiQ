@@ -34,5 +34,6 @@ pub fn State.tray(s: State) -> (str, i32) {
     // Behind the page that asks for a sign-in nothing can be done.
     if !(s.who is .Out | .Waiting) { flags += 32 }
     if s.to_tray { flags += 64 }
+    if s.play.on { flags += 128 }
     (std.text.join(words, "\n"), flags + (s.volume * 100.0 + 0.5).to_i32() * 256)
 }

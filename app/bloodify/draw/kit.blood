@@ -42,6 +42,8 @@ const RAISED: u32 = 0x171213
 const TEXT: u32 = 0xf6f0f0
 const DIM: u32 = 0xb5aaac
 const FAINT: u32 = 0x8b7f81
+/// What `State.hue` answers for blood in the theme that was chosen. MARK is blood in a sign, which is lighter on glass.
+const MARK: u32 = 0xe0122e
 /// Blood: what is chosen, what plays, what is loved. Nothing else.
 const BLOOD: u32 = 0xe0122f
 const BRIGHT: u32 = 0xff3550
@@ -58,6 +60,8 @@ pub linear struct Look {
     pub title: f32
     /// Pixels of the screen to a point, with the zoom.
     pub k: f32 = 2.0
+    pub theme: u64 = 0
+    pub glass: bool = false
     /// How far the page's picture has come out, and since when; 1 and 0 when nothing fades.
     pub fade: f32 = 1.0
     pub fade_since: u64 = 0
@@ -65,7 +69,7 @@ pub linear struct Look {
     pub wide: f32 = 1.0
     pub wide_since: u64 = 0
 }
-fn Look.way(l: Look) -> Way { Way { still: false, k: l.k } }
+fn Look.way(l: Look) -> Way { Way { still: false, k: l.k, theme: l.theme, glass: l.glass } }
 
 /// One of our own signs, drawn for exactly its pixels (`signs.blood`): "heart", "hollow", "play", "pause". The first time a
 /// moment passes until it is there. `dark` says that it lies on something dark.
@@ -90,7 +94,7 @@ fn heart(mut v: ui.View<Msg>, look: Look, s: State, key: str, on: bool, box: f32
     let label = s.t(if on { "Unlike" } else { "Like" })
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
         unseen(mut v, "b", label, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.09)), pressed_bg: .Some(white(0.16)) }, msg)
-        sign(mut v, look, "i", if on { "heart" } else { "hollow" }, box, size, if on { if hot { BRIGHT } else { BLOOD } } else if hot { TEXT } else { DIM }, true)
+        sign(mut v, look, "i", if on { "heart" } else { "hollow" }, box, size, if on { if hot { s.hue(BRIGHT) } else { s.hue(MARK) } } else if hot { TEXT } else { DIM }, true)
         v.decorative()
     }
     tip(mut v, label, hot)
@@ -107,7 +111,7 @@ fn bits(x: f32) -> u64 { std.f32.to_bits(x).to_u64() }
 /// What any part of the window may depend on. Everything that is done or told counts in `stirs`; what is left out there is
 /// here, or drawn apart from the parts that are replayed.
 fn State.window_stamp(s: State, look: Look) -> Vec<u64> {
-    [if s.is_glass() { s.tones[0].to_u64() + s.tones[1].to_u64() * 0x1000000 + s.tones[2].to_u64() % 65536 * 0x1000000000000 } else { 0 }, (if s.glass { 2 } else { 0 }) + (if s.lang is .Russian { 1u64 } else { 0 }), if s.rolling { s.roll * 2 + 1 } else { 0 }, (s.today_ms / 3_600_000).to_u64(), bits(look.k), s.stirs, s.lib.rev, s.browse_rev, look.covers.rev, bits(look.fade), bits(look.wide), s.playing, if s.play.on { 1 } else { 0 }, if s.play.loading { 1 } else { 0 }, bits(s.w), bits(s.h)]
+    [if s.is_glass() { s.tones[0].to_u64() + s.tones[1].to_u64() * 0x1000000 + s.tones[2].to_u64() % 65536 * 0x1000000000000 } else { 0 }, (if s.glass { 2 } else { 0 }) + (if s.lang is .Russian { 1u64 } else { 0 }), if s.rolling { s.roll * 2 + 1 } else { 0 }, (s.today_ms / 3_600_000).to_u64(), bits(look.k), s.stirs, s.lib.rev, s.browse_rev, look.covers.rev, bits(look.fade), bits(look.wide), s.playing, if s.play.on { 1 } else { 0 }, if s.play.loading { 1 } else { 0 }, bits(s.w), bits(s.h), s.theme]
 }
 
 /// Whether parts of the window may be replayed: not while something is dragged, or a field is written in.
@@ -154,8 +158,10 @@ fn glyph_of(name: str) -> str {
 
 /// What a sign needs to know of the window: whether the page rolls, and how many of the screen's pixels a point is.
 @derive(Copy)
-struct Way { still: bool, k: f32 }
-fn State.way(s: State) -> Way { Way { still: s.rolling, k: s.scale * s.zoom } }
+/// The theme and whether panels are glass come along for the colours.
+struct Way { still: bool, k: f32, theme: u64 = 0, glass: bool = false }
+fn State.way(s: State) -> Way { Way { still: s.rolling, k: s.scale * s.zoom, theme: s.theme, glass: s.is_glass() } }
+fn State.hue(s: State, rgb: u32) -> u32 { s.way().hue(rgb) }
 /// The nearest length that is a whole number of pixels. A sign is drawn once for its size; stretched by a part of a pixel
 /// it would be blurred.
 fn Way.snap(w: Way, x: f32) -> f32 { if w.k > 0.0 { std.f32.round(x * w.k) / w.k } else { x } }
@@ -195,7 +201,7 @@ fn icon(mut v: ui.View<Msg>, way: Way, key: str, name: str, label: str, box: f32
     let hot = (!way.still && v.hover_within(v.scope_id().child(key)))
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
         unseen(mut v, "b", label, ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.09)), pressed_bg: .Some(white(0.16)) }, msg)
-        symbol(mut v, way, "i", name, box, size, 2, ink(if !hot { rgb } else if rgb == BLOOD { BRIGHT } else { TEXT }))
+        symbol(mut v, way, "i", name, box, size, 2, ink(if !hot { rgb } else if rgb == way.hue(MARK) { way.hue(BRIGHT) } else { TEXT }))
         v.decorative()
     }
     tip(mut v, label, hot)
@@ -235,28 +241,28 @@ fn lamp(on: bool) -> Lamp { if on { .On } else { .Off } }
 fn switch(mut v: ui.View<Msg>, way: Way, key: str, name: str, label: str, lit: Lamp, box: f32, size: f32, move msg: Msg) {
     let on = lit is .On
     v.stack(key, ui.Box { w: px(box), h: px(box) }) { v =>
-        icon(mut v, way, "b", name, label, box, size, if on { BLOOD } else { DIM }, msg)
+        icon(mut v, way, "b", name, label, box, size, if on { way.hue(MARK) } else { DIM }, msg)
         if on {
             v.col("dot", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 1.0 } }) { v =>
                 v.decorative()
-                v.rect("d", ui.Box { w: px(4.0), h: px(4.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(BLOOD)) }) })
+                v.rect("d", ui.Box { w: px(4.0), h: px(4.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(way.hue(BLOOD))) }) })
             }
         }
     }
 }
 
 /// A pill with words in it.
-fn pill(mut v: ui.View<Msg>, key: str, label: str, symbol_name: str, strong: bool, move msg: Msg) {
+fn pill(mut v: ui.View<Msg>, way: Way, key: str, label: str, symbol_name: str, strong: bool, move msg: Msg) {
     let fg = if strong { 0xffffffu32 } else { TEXT }
     let st = v.style(ui.Style {
         corners: .Capsule
-        bg: .Some(if strong { ink(BLOOD) } else { white(0.09) })
-        hover_bg: .Some(if strong { ink(BRIGHT) } else { white(0.15) })
-        pressed_bg: .Some(if strong { ink(0xb80d24) } else { white(0.2) })
+        bg: .Some(if strong { ink(way.hue(BLOOD)) } else { white(0.09) })
+        hover_bg: .Some(if strong { ink(way.hue(BRIGHT)) } else { white(0.15) })
+        pressed_bg: .Some(if strong { ink(way.hue(0xb80d24)) } else { white(0.2) })
     })
     v.row(key, ui.Box { w: .Hug, h: px(36.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0), style: st }) { v =>
         v.on_click(msg)
-        if !symbol_name.is_empty() { symbol(mut v, Way { still: false, k: 0.0 }, "i", symbol_name, 16.0, 13.0, 2, ink(fg)) }
+        if !symbol_name.is_empty() { symbol(mut v, Way { k: 0.0, ..way }, "i", symbol_name, 16.0, 13.0, 2, ink(fg)) }
         v.text("t", label, v.style(type_of(14.5, HALF, fg)))
     }
 }
@@ -264,7 +270,7 @@ fn pill(mut v: ui.View<Msg>, key: str, label: str, symbol_name: str, strong: boo
 /// A picture with round corners, or what stands for one that is missing or on its way.
 fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f32, radius: f32) {
     if url == LIKED {
-        v.stack(key, ui.Box { w: px(size), h: px(size), style: v.style(ui.Style { radius, gradient: .Some(ui.Gradient { from: ink(BRIGHT), to: ink(0x4a0612), vertical: true }) }) }) { v =>
+        v.stack(key, ui.Box { w: px(size), h: px(size), style: v.style(ui.Style { radius, gradient: .Some(ui.Gradient { from: ink(Way { glass: false, ..look.way() }.hue(BRIGHT)), to: ink(look.way().hue(0x4a0612)), vertical: true }) }) }) { v =>
             v.decorative()
             sign(mut v, look, "h", "heart", size, size * 0.42, 0xffffff, true)
         }
@@ -280,7 +286,7 @@ fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f
         return
     }
     let c = look.covers.get(url, size > 64.0)
-    let st = v.style(ui.Style { radius, clip_children: true, bg: .Some(ink(0x1d1617)) })
+    let st = v.style(ui.Style { radius, clip_children: true, bg: .Some(ink(look.way().hue(0x1d1617))) })
     v.stack(key, ui.Box { w: px(size), h: px(size), style: st }) { v =>
         v.decorative()
         if !c.is_none() {
@@ -291,7 +297,7 @@ fn cover(mut v: ui.View<Msg>, look: Look, key: str, url: str, name: str, size: f
             for i in 0..name.len() { n = (n * 31 + name.byte(i).to_u64()) % 997 }
             let deep = [0x5c0a18u32, 0x7a0d1f, 0x3d0a14, 0x8a1226, 0x4a1020, 0x2c0c12][n % 6]
             let lit = [0xc1122fu32, 0xe0383f, 0x8a1230, 0xd9502f, 0xa3123f, 0x7a1a24][n / 6 % 6]
-            v.rect("g", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(lit), to: ink(deep), vertical: true }) }) })
+            v.rect("g", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(look.way().hue(lit)), to: ink(look.way().hue(deep)), vertical: true }) }) })
             if size >= 32.0 {
                 let end = name.floor_char_boundary(std.num.min(4, name.len()))
                 let first: str = ""
@@ -333,7 +339,7 @@ fn slider_held(mut v: ui.View<Msg>, way: Way, key: str, label: str, at: f32, w: 
         v.on_key(.Right, ui.Mods {}, send(std.f32.min(at + 0.05, 1.0), false))
         v.row("t", ui.Box { h: .Fill, align: .Center }) { v =>
             v.decorative()
-            v.rect("on", ui.Box { w: px(x), h: px(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(if hot { BLOOD } else { TEXT })) }) })
+            v.rect("on", ui.Box { w: px(x), h: px(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(if hot { way.hue(BLOOD) } else { TEXT })) }) })
             v.rect("off", ui.Box { w: .Fill, h: px(4.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.16)) }) })
         }
         if hot {

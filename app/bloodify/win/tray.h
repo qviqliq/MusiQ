@@ -6,7 +6,12 @@ void tray_begin(HWND window, NowSay say);
 void tray_end(void);
 // Whether the window's cross is to hide it only: the person wants it so, and there is a sign to bring it back with.
 bool tray_keeps(void);
+bool tray_begun(void);
+// The colour of the edge of a window in the theme, a COLORREF.
+uint32_t tray_edge(void);
+void bl_edge(void); // gives the window that edge
 // What WM_CLOSE carries when the menu's last line was picked: then MusiQ does end.
 enum { TRAY_QUIT = 0x4d51 };
 // Brings the window back, hidden or minimized.
 void tray_show(void);
+void bl_unhide(void); // the window may show from now on

@@ -105,12 +105,17 @@ priv fn Solo.hear(mut p: Solo, ring: std.sync.Mutex<Ring>) needs { SoloWorld } {
     if move _none is .Some(x) { sound.Tap.close(move x) }
     if (p.tap is .None) || (p.speaker is .None) { p.unhear() }
     if p.speaker is .Some(x) { if p.on { x.resume() } }
+    p.anew(ring)
+    p.level()
+}
+
+/// The speaker counts from 0 again: so do the pictures, or they would look for sound that isn't there.
+priv fn Solo.anew(mut p: Solo, ring: std.sync.Mutex<Ring>) {
     p.turn += 1
     ring.with { mut r =>
         r.end = 0
         r.turn = p.turn
     }
-    p.level()
 }
 
 /// The place that is heard: what lies in our speaker is not yet.
@@ -321,7 +326,7 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
     let (deaf, gone) = (false, false)
     let tap = std.mem.replace(mut p.tap, .None)
     if move tap is .Some(t) { if p.speaker is .Some(x) {
-        t.flow(x, mut p.eq, mut p.block)
+        if t.flow(x, mut p.eq, mut p.block) { p.anew(ring) }
         if !p.block.is_empty() { ring.with { mut r => r.add(p.block) } }
         let t_now = std.sys.Clock.now()
         if !p.begun || !p.on || p.thin { p.still = t_now }

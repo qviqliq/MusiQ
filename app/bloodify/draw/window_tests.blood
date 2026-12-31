@@ -537,16 +537,23 @@ test "a song that Soloist begins stays mute" {
 test "a first start speaks Russian, and what is chosen is kept" {
     let s = State {}
     s.restore(Saved {})
-    assert s.lang is .Russian && !s.glass
+    assert s.lang is .Russian && !s.glass && s.theme == 0
     let cmds = ui.Cmds.new<Msg>()
     on(mut s, .Speak(.English), mut cmds)
     on(mut s, .GlassOn, mut cmds)
+    on(mut s, .ThemeTo(5), mut cmds)
     assert !s.to_tray
     on(mut s, .ToTray, mut cmds)
     let kept = s.saved()
     let again = State {}
     again.restore(kept)
-    assert again.lang is .English && again.glass && again.to_tray
+    assert again.lang is .English && again.glass && again.theme == 5 && again.to_tray && !again.start_small
+    on(mut s, .StartSmall, mut cmds)
+    again.restore(s.saved())
+    assert again.start_small
+    // Windows is asked, and has the last word.
+    on(mut s, .Autostart, mut cmds)
+    assert !s.autostart && s.wishes.len() > 0
     // The bit by which `win/tray.c` knows it.
     assert again.tray().1 / 64 % 2 == 1 && State {}.tray().1 / 64 % 2 == 0
 }
@@ -568,12 +575,46 @@ test "a command is found in both languages" {
     }
 }
 
-test "the light in the glass stays dark enough to read on, whatever the cover" {
+test "words on the glass can be read, whatever the cover and the colours that were chosen" {
+    let pictures: Vec<Vec<u8>> = [few_of(0xffffff), few_of(0xffff00), few_of(0x000000), few_of(THEMES[5].main)]
+    // Half white, half black.
+    pictures.push([if i / 4 % FEW < FEW / 2 { 255u8 } else { 0u8 } for i in 0..FEW * FEW * 4])
+    let most: f32 = 0.0
+    for p in pictures {
+        let lights = melt(p)
+        assert lights.len() == MELT.to_u64() * MELT.to_u64() * 4
+        for i in 0..MELT.to_u64() * MELT.to_u64() { most = std.f32.max(most, light_of(lights[i * 4].to_u32() * 65536 + lights[i * 4 + 1].to_u32() * 256 + lights[i * 4 + 2].to_u32())) }
+    }
+    assert most > 0.1
+    // What a pane lets through, and its sheen.
+    let behind = most * (1.0 - PANE_DARK) + 0.05 * 0.05
     let s = State { tones: [0xffffff, 0xffff00, 0x00ffff] }
-    for i in 0..11u64 { for j in 0..11u64 {
-        let c = s.light_rgb(i.to_f32() / 10.0, j.to_f32() / 10.0, PANE_LIGHT)
-        assert ui.tokens.contrast_ratio(DIM, c) >= 4.5 && ui.tokens.contrast_ratio(BRIGHT, c) >= 4.5
-    } }
+    for i in 0..11u64 { for j in 0..11u64 { behind = std.f32.max(behind, light_of(s.light_rgb(i.to_f32() / 10.0, j.to_f32() / 10.0)) + 0.05 * 0.05) } }
+    for i in 0..THEMES.len() {
+        let w = Way { still: false, k: 1.0, theme: i, glass: true }
+        for c in [TEXT, DIM, w.hue(FAINT), w.hue(BRIGHT), w.hue(MARK)] { assert (light_of(c) + 0.05) / (behind + 0.05) >= 4.5 }
+    }
+}
+
+test "every theme can be read, and the first is as it was" {
+    for i in 0..THEMES.len() {
+        let w = Way { still: false, k: 1.0, theme: i, glass: false }
+        assert ui.tokens.contrast_ratio(0xffffff, w.hue(BLOOD)) >= 4.5 && ui.tokens.contrast_ratio(w.hue(BRIGHT), w.hue(BACK)) >= 4.5 && ui.tokens.contrast_ratio(w.hue(MARK), w.hue(BACK)) >= 3.0
+        assert ui.tokens.contrast_ratio(FAINT, w.hue(0x181213)) >= 4.5
+        // What was dark stays as dark.
+        for c in [0x0a0708u32, 0x2a0b11, 0x5e0716, 0x8a0a1e] { assert (light_of(w.hue(c)) - light_of(c)).abs() < 0.012 }
+        assert theme_of(THEMES[i].key) == i
+    }
+    let first = Way { still: false, k: 1.0 }
+    for c in [BLOOD, BRIGHT, BACK, FAINT, 0x4a0d18] { assert first.hue(c) == c }
+    assert first.hue(MARK) == BLOOD && theme_of("") == 0
+}
+
+test "in glass a press still finds the row under it" {
+    let s = State { tones: [1, 2, 3], w: 1280.0, h: 820.0 }
+    let c = s.side_cells()
+    assert s.edge() == 8.0 && c.w == s.side_w() - 8.0 && s.margin() == 24.0
+    assert s.inner_w() == s.main_w() - 2.0 * (s.edge() + s.margin())
 }
 
 test "the columns follow the sound, and sink when it stops" {
@@ -616,4 +657,60 @@ test "the menu beside the clock says how things stand, and its lines do what the
     assert s.tray().1 == 16 + 50 * 256
     assert said(12, 0.0, s) is .Mute && said(20, 0.0, s) is .Go(.Settings)
     assert said(13, 0.25, s) is .Volume(x) && x == 0.25
+}
+
+/// How high the lows stand when a tone goes on after a pause, with the counts begun anew or not.
+priv fn after_pause(fresh: bool) -> f32 {
+    let ring = std.sync.Mutex.new(Ring.new())
+    defer { let _ = std.sync.Mutex.into_inner(move ring) }
+    let d = Dancers.new()
+    let out: Vec<f32> = []
+    let tone: Vec<f32> = []
+    for i in 0..4410u64 {
+        let x = std.f64.sin(i.to_f64() * 6.283185307 * 100.0 / 44100.0).to_f32() * 0.5
+        tone.push(x)
+        tone.push(x)
+    }
+    let ms: u64 = 1_000_000
+    for _ in 0..30 { ring.with { mut r => r.add(tone) } }
+    if fresh { ring.with { mut r =>
+        r.end = 0
+        r.turn = 1
+    } }
+    for k in 0..20u64 {
+        ring.with { mut r => r.add(tone) }
+        let t = (200 + k * 100) * ms
+        let _ = d.turn(true, Now { playing: true, heard: (k + 1) * 4410, turn: if fresh { 1 } else { 0 }, at_ns: t }, t, ring, mut out)
+    }
+    State { columns: out.clone() }.column(0.15)
+}
+
+test "after a pause in Spotify's player the columns rise again" {
+    // The sound that was heard before, and then the counts from 0, as `Solo.anew` leaves them.
+    assert after_pause(true) > 0.5
+    assert after_pause(false) < 0.05
+}
+
+priv fn over_back(rgb: u32, k: f32) -> u32 {
+    let sum: u32 = 0
+    for by in [1u32, 256, 65536] { sum += ((rgb / by % 256).to_f32() * k + (BACK / by % 256).to_f32() * (1.0 - k)).to_u32() * by }
+    sum
+}
+
+test "the colours go round by themselves, and the words stay readable over them" {
+    let (now, later) = (State { hue: 0.0 }, State { hue: 0.5 })
+    assert now.column_rgb(0.0) != later.column_rgb(0.0) && now.column_rgb(0.0) != now.column_rgb(1.0)
+    let d = Dancers.new()
+    let ring = std.sync.Mutex.new(Ring.new())
+    defer { let _ = std.sync.Mutex.into_inner(move ring) }
+    let out: Vec<f32> = []
+    for k in 1..60u64 { let _ = d.turn(true, Now {}, k * 100_000_000, ring, mut out) }
+    assert d.hue > 0.15 && d.hue < 0.35
+    for i in 0..48 {
+        let s = State { hue: i.to_f32() / 48.0 }
+        for x in [0.0f32, 0.3, 0.7, 1.0] {
+            let c = over_back(s.column_rgb(x), 0.42)
+            assert ui.tokens.contrast_ratio(TEXT, c) >= 4.5
+        }
+    }
 }

@@ -1,0 +1,95 @@
+/// The colours a person can choose. What is written for blood all over `draw` goes through `Way.hue`, which answers with the
+/// colour that stands in its place.
+namespace bloodify
+
+pub struct Theme {
+    /// How it is kept on the disk, and what it is called in English.
+    pub key: str
+    /// In place of blood; white words on it stay at 4.5 to 1.
+    pub main: u32
+    /// The lit one, also for words on the page's black: 4.5 to 1.
+    pub bright: u32
+}
+pub const THEMES: [Theme; 8] = [
+    Theme { key: "Red", main: 0xe0122f, bright: 0xff3550 }
+    Theme { key: "Orange", main: 0xc2410c, bright: 0xff7a33 }
+    Theme { key: "Gold", main: 0x966205, bright: 0xe8b42a }
+    Theme { key: "Green", main: 0x15803d, bright: 0x3ccf72 }
+    Theme { key: "Teal", main: 0x0f766e, bright: 0x2dcfbe }
+    Theme { key: "Blue", main: 0x2563eb, bright: 0x6ba1ff }
+    Theme { key: "Violet", main: 0x7c3aed, bright: 0xa98bff }
+    Theme { key: "Pink", main: 0xd01f6c, bright: 0xff5fa8 }
+]
+pub fn theme_of(key: str) -> u64 { THEMES.find_index({ t => t.key == key }) ?? 0 }
+
+/// How bright a colour is, as light, 0 to 1.
+fn light_of(rgb: u32) -> f32 { 0.2126 * lit(rgb, 16) + 0.7152 * lit(rgb, 8) + 0.0722 * lit(rgb, 0) }
+fn lit(rgb: u32, at: u32) -> f32 { let x = part(rgb, at); if x <= 0.04045 { x / 12.92 } else { std.f32.pow((x + 0.055) / 1.055, 2.4) } }
+
+/// `rgb` in the hue of `like`, as strong and as bright as it was.
+fn turned(rgb: u32, like: u32) -> u32 {
+    let was: [f32; 3] = [part(rgb, 16), part(rgb, 8), part(rgb, 0)]
+    let to: [f32; 3] = [part(like, 16), part(like, 8), part(like, 0)]
+    let low = std.f32.min(was[0], std.f32.min(was[1], was[2]))
+    let far = std.f32.max(was[0], std.f32.max(was[1], was[2])) - low
+    let to_low = std.f32.min(to[0], std.f32.min(to[1], to[2]))
+    let to_far = std.f32.max(std.f32.max(to[0], std.f32.max(to[1], to[2])) - to_low, 0.001)
+    let out: [f32; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3u64 { out[i] = low + far * (to[i] - to_low) / to_far }
+    let now = to8(out[0]) * 65536 + to8(out[1]) * 256 + to8(out[2])
+    let k = std.f32.pow(light_of(rgb) / std.f32.max(light_of(now), 0.00001), 1.0 / 2.2)
+    to8(out[0] * k) * 65536 + to8(out[1] * k) * 256 + to8(out[2] * k)
+}
+
+/// `rgb` with as much white in it as makes it `least` bright.
+fn lifted(rgb: u32, least: f32) -> u32 {
+    let out = rgb
+    for i in 1..21u64 {
+        if light_of(out) >= least { break }
+        let k = i.to_f32() / 20.0
+        out = to8(part(rgb, 16) + (1.0 - part(rgb, 16)) * k) * 65536 + to8(part(rgb, 8) + (1.0 - part(rgb, 8)) * k) * 256 + to8(part(rgb, 0) + (1.0 - part(rgb, 0)) * k)
+    }
+    out
+}
+
+/// What a colour that is written for blood is in the theme that was chosen. On glass, which is lighter than the page's
+/// black, words and signs are lighter too.
+fn Way.hue(w: Way, rgb: u32) -> u32 {
+    let t = THEMES[std.num.min(w.theme, THEMES.len() - 1)]
+    if rgb == BLOOD { return t.main }
+    if rgb == BRIGHT { return if w.glass { lifted(t.bright, WORDS_LIGHT) } else { t.bright } }
+    if rgb == MARK { return if w.glass { lifted(t.bright, WORDS_LIGHT) } else { t.main } }
+    if rgb == FAINT { return if w.glass { lifted(FAINT, WORDS_LIGHT) } else { FAINT } }
+    if w.theme == 0 { rgb } else { turned(rgb, t.main) }
+}
+
+/// A switch in the theme's colour.
+fn toggle(mut v: ui.View<Msg>, way: Way, key: str, on: bool, move msg: Msg) {
+    v.stack(key, ui.Box { w: px(46.0), h: px(28.0) }) { v =>
+        unseen(mut v, "b", "", ui.Style { corners: .Capsule, bg: .Some(if on { ink(way.hue(BLOOD)) } else { white(0.20) }), hover_bg: .Some(if on { mix(ink(way.hue(BLOOD)), ink(0xffffff), 0.14) } else { white(0.30) }) }, msg)
+        v.describe_switch(on)
+        v.row("k", ui.Box { h: .Fill, align: .Center, justify: if on { .End } else { .Start }, pad: ui.Insets.xy(4.0, 0.0) }) { v =>
+            v.decorative()
+            v.rect("c", ui.Box { w: px(20.0), h: px(20.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(0xffffff)), shadow_blur: 4.0, shadow_dy: 1.0, shadow_alpha: 0.35 }) })
+        }
+    }
+}
+
+/// The themes to choose from: a circle each, with a ring round the one that is on.
+fn draw_themes(mut v: ui.View<Msg>, s: State) {
+    for i in 0..THEMES.len() {
+        let t = THEMES[i]
+        let on = s.theme == i
+        let key = "theme$i"
+        let hot = !s.rolling && v.hover_within(v.scope_id().child(key))
+        v.stack(key, ui.Box { w: px(36.0), h: px(36.0) }) { v =>
+            unseen(mut v, "b", s.t(t.key), ui.Style { corners: .Circle, bg: .Some(ui.Color.clear()), border_w: if on { 2.0 } else { 0.0 }, border: .Some(ink(TEXT)), hover_bg: .Some(white(0.14)) }, .ThemeTo(i))
+            v.describe_radio(on)
+            v.col("c", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
+                v.decorative()
+                v.rect("d", ui.Box { w: px(24.0), h: px(24.0), style: v.style(ui.Style { corners: .Circle, gradient: .Some(ui.Gradient { from: ink(t.bright), to: ink(t.main), vertical: true }) }) })
+            }
+        }
+        tip(mut v, s.t(t.key), hot)
+    }
+}

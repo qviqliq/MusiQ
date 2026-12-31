@@ -13,7 +13,7 @@ fn draw_eq(mut v: ui.View<Msg>, s: State) {
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 24.0, top: 16.0, right: 24.0, bottom: 18.0 } }) { v =>
             v.row("top", ui.Box { h: px(36.0), gap: 10.0, align: .Center }) { v =>
                 line(mut v, "t", s.t("Equalizer"), .Fill, type_of(19.0, BOLD, TEXT))
-                ui.kit.switch(mut v, "on", "", s.eq_on, Msg.EqOn, .Dark)
+                toggle(mut v, s.way(), "on", s.eq_on, .EqOn)
                 icon(mut v, s.way(), "x", "xmark", s.t("Close"), 30.0, 12.0, DIM, .Equalizer)
             }
             draw_curve(mut v, s, EQ_W - 48.0, 210.0)
@@ -23,11 +23,11 @@ fn draw_eq(mut v: ui.View<Msg>, s: State) {
 
 /// A page of the settings.
 fn draw_eq_page(mut v: ui.View<Msg>, look: Look, s: State) {
-    v.col("h", ui.Box { h: .Fill, max_w: 900.0, pad: ui.Insets { left: 32.0, top: PAGE_TOP, right: 32.0, bottom: 0.0 } }) { v =>
+    v.col("h", ui.Box { h: .Fill, max_w: 900.0, pad: ui.Insets { left: s.margin(), top: PAGE_TOP, right: s.margin(), bottom: 0.0 } }) { v =>
         v.row("top", ui.Box { h: px(64.0), gap: 16.0, align: .Center }) { v =>
             v.text_box("t", s.t("Equalizer"), .Fill, px(64.0), v.style(type_of(46.0 * look.title, TITLES, 0xffffff)))
             v.describe_heading()
-            ui.kit.switch(mut v, "on", "", s.eq_on, Msg.EqOn, .Dark)
+            toggle(mut v, s.way(), "on", s.eq_on, .EqOn)
         }
         gap(mut v, "g0", 18.0)
         draw_curve(mut v, s, std.f32.min(s.main_w(), 900.0) - 64.0, 300.0)
@@ -51,11 +51,11 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
                 let p = ui.canvas.Pt.new(i.to_f32() / n.to_f32() * w, eq_y(s.eq.response_db(hz) - s.eq.preamp, h))
                 let mid = eq_y(0.0, h)
                 // What is raised or lowered is filled, fading to the middle.
-                let fill = ink(BLOOD, if live { 0.42 } else { 0.1 })
-                let none = ink(BLOOD, 0.02)
+                let fill = ink(s.hue(BLOOD), if live { 0.42 } else { 0.1 })
+                let none = ink(s.hue(BLOOD), 0.02)
                 c.tri(was, p, ui.canvas.Pt.new(p.x, mid), fill, fill, none, 0)
                 c.tri(was, ui.canvas.Pt.new(p.x, mid), ui.canvas.Pt.new(was.x, mid), fill, none, none, 0)
-                c.line(was, p, ui.canvas.StrokeStyle { width: 3.0, ink: if live { ink(BRIGHT) } else { ink(FAINT) }, caps: ui.CAP_ROUND })
+                c.line(was, p, ui.canvas.StrokeStyle { width: 3.0, ink: if live { ink(s.hue(BRIGHT)) } else { ink(s.hue(FAINT)) }, caps: ui.CAP_ROUND })
                 was = p
             }
         }
@@ -72,7 +72,7 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
                     v.on_key(.Down, ui.Mods {}, .EqBand { band: i, db: (s.eq.bands[i] - half).to_f32() })
                     v.col("d", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: std.f32.clamp(y - 7.0, 0.0, h - 14.0), right: 0.0, bottom: 0.0 } }) { v =>
                         v.decorative()
-                        v.rect("k", ui.Box { w: px(14.0), h: px(14.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(if live { 0xffffff } else { FAINT })), shadow_blur: 8.0, shadow_alpha: 0.5 }) })
+                        v.rect("k", ui.Box { w: px(14.0), h: px(14.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(if live { 0xffffff } else { s.hue(FAINT) })), shadow_blur: 8.0, shadow_alpha: 0.5 }) })
                     }
                 }
             }
@@ -82,7 +82,7 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
         for i in 0..10u64 {
             let x = eq_x(sound.BANDS[i], w)
             v.row_ix(i, ui.Box { w: px(x + 24.0), h: .Fill, align: .End, pad: ui.Insets { left: std.f32.max(x - 24.0, 0.0), top: 0.0, right: 0.0, bottom: 0.0 } }) { v =>
-                v.text_box("t", sound.BAND_NAMES[i], .Fill, px(19.0), v.style(ui.Style { color: .Some(ink(FAINT)), font: ui.Font.aligned(13.0, MEDIUM, .Center) }))
+                v.text_box("t", sound.BAND_NAMES[i], .Fill, px(19.0), v.style(ui.Style { color: .Some(ink(s.hue(FAINT))), font: ui.Font.aligned(13.0, MEDIUM, .Center) }))
             }
         }
     }
@@ -91,7 +91,7 @@ fn draw_curve(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
         v.row_ix(r, ui.Box { h: px(34.0), gap: 6.0, align: .Center }) { v =>
             for i in r * 6..r * 6 + 6 {
                 let on = s.preset == i
-                v.row_ix(i, ui.Box { h: px(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(if on { ink(BLOOD) } else { white(0.07) }), hover_bg: .Some(if on { ink(BRIGHT) } else { white(0.14) }) }) }) { v =>
+                v.row_ix(i, ui.Box { h: px(28.0), align: .Center, justify: .Center, style: v.style(ui.Style { corners: .Capsule, bg: .Some(if on { ink(s.hue(BLOOD)) } else { white(0.07) }), hover_bg: .Some(if on { ink(s.hue(BRIGHT)) } else { white(0.14) }) }) }) { v =>
                     v.on_click(.EqPreset(i))
                     v.text("t", s.preset_name(i), v.style(type_of(14.0, HALF, if on { 0xffffff } else { 0xc9bfc1 })))
                 }
@@ -108,7 +108,7 @@ pub fn State.preset_name(s: State, i: u64) -> str {
 /// A panel that floats over the rest at a place of its own.
 fn float(mut v: ui.View<Msg>, s: State, key: str, x: f32, y: f32, w: f32, h: f32, body: (mut ui.View<Msg>) -> ()) {
     v.col(key, ui.Box { w: px(x + w), h: px(y + h), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, style: v.style(ui.Style { overlay: true, blocks_input: false }) }) { v =>
-        v.stack("panel", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radius: 14.0, squircle: true, bg: .Some(ink(0x181213)), border_w: 1.0, border: .Some(white(if s.is_glass() { 0.30 } else { 0.09 })), shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: 0.6, clip_children: true }) }) { v =>
+        v.stack("panel", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radius: 14.0, squircle: true, bg: .Some(ink(s.hue(0x181213))), border_w: if s.is_glass() { 0.0 } else { 1.0 }, border: .Some(white(0.09)), shadow_blur: 48.0, shadow_dy: 18.0, shadow_alpha: 0.6, clip_children: true }) }) { v =>
             if s.is_glass() { draw_pane(mut v, s, x, y, w, h, 14.0) }
             body(mut v)
         }

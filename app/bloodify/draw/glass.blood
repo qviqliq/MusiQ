@@ -1,91 +1,177 @@
-/// Liquid glass. The toolkit does not blur on Windows what lies behind a panel, and unblurred it would show through the
-/// words. So panels are matt: they show the light of the song's cover, which runs through the whole window, each its own
-/// part of it. It stays dark enough for the grey text on it (4.5 to 1).
+/// Liquid glass. Behind the whole window lies the cover of the song, melted into soft light (`melt`, made by a worker: the
+/// toolkit does not blur on Windows). Over it float panes of dark glass that let a part of that light through, with an edge
+/// that catches it. A melted picture is never brighter than GROUND_LIGHT, so what is written on a pane stays readable.
 namespace bloodify
 
 /// Whether panels are glass: only with colours to show.
-fn State.is_glass(s: State) -> bool { s.tones.len() == 3 }
+pub fn State.is_glass(s: State) -> bool { s.tones.len() == 3 }
+/// How far the panes stand from the window's edge and from each other; 0 without glass. The parts of the window keep their
+/// places, so a press finds the same things: a pane only takes its margins out of its part's own.
+pub fn State.edge(s: State) -> f32 { if s.is_glass() { 8.0 } else { 0.0 } }
 
 /// The three colours of the light, from the cover of the song that plays; none without glass.
 pub fn Look.tones(look: Look, s: State) -> Vec<u32> {
     if !s.glass { return [] }
-    let url: str = if s.song_now() is .Some(n) { n.cover.clone() } else { "" }
     let out: Vec<u32> = []
-    for t in look.covers.tokens(url) { if t.name != "--cover-dark" && out.len() < 3 && t.value.starts_with("#") { out.push(rgb_of(t.value)) } }
-    if out.len() == 3 { out } else { [0xe0122f, 0x7a1fa0, 0x2a3fb0] }
+    for t in look.covers.tokens(s.light_from()) { if t.name != "--cover-dark" && out.len() < 3 && t.value.starts_with("#") { out.push(rgb_of(t.value)) } }
+    if out.len() == 3 { out } else { spots(THEMES[s.theme].main) }
 }
+fn State.light_from(s: State) -> str { if s.song_now() is .Some(n) { first_of(n.cover) } else { "" } }
 
 /// `#ff8040`
 fn rgb_of(hex: str) -> u32 { (std.num.parse_u64_radix(hex[1..hex.len()], 16) ?? 0).to_u32() }
-
 fn part(rgb: u32, at: u32) -> f32 { ((rgb >> at) & 255).to_f32() / 255.0 }
-
 fn to8(x: f32) -> u32 { (std.f32.clamp(x, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
 
-/// The light at a place, both 0 to 1 over the window, no brighter than `most` (as light, 0 to 1).
-fn State.light_at(s: State, x: f32, y: f32, most: f32) -> ui.Color { ink(s.light_rgb(x, y, most)) }
-fn State.light_rgb(s: State, x: f32, y: f32, most: f32) -> u32 {
+/// A colour, and one to each side of it: the light when there is no cover.
+fn spots(rgb: u32) -> Vec<u32> {
+    let (r, g, b) = (rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
+    [rgb, (r + b) / 2 * 65536 + g / 2 * 256 + (b + r) / 2, r / 3 * 65536 + (g + b) / 3 * 256 + (b * 2 + r) / 3]
+}
+
+/// How bright the melted picture is at most, as light; how much of it a pane swallows; and how bright words and signs in
+/// colour are at least on a pane: 4.5 to 1.
+const GROUND_LIGHT: f32 = 0.25
+const PANE_DARK: f32 = 0.81
+const WORDS_LIGHT: f32 = 0.405
+/// The most light behind words on a pane, with its sheen.
+const PANE_LIGHT: f32 = 0.0475
+
+/// Pixels a melted picture has on a side. It is stretched over the window: there is nothing sharp in it.
+const MELT: u32 = 160
+const FEW: u64 = 40
+
+/// `MELT` by `MELT` pixels of light from a picture of `FEW` by `FEW`.
+pub fn melt(small: [u8]) -> Vec<u8> {
+    let now: Vec<f32> = []
+    for i in 0..FEW * FEW * 4 { now.push(if i % 4 == 3 { 0.0 } else { std.f32.pow(small[i].to_f32() / 255.0, 2.2) }) }
+    // Three times the mean of what is near, along and down, comes close to a true blur.
+    for step in 0..6u64 {
+        let was = now.clone()
+        let (go, turn) = if step % 2 == 0 { (1u64, FEW) } else { (FEW, 1u64) }
+        for a in 0..FEW { for b in 0..FEW { for k in 0..3u64 {
+            let sum: f32 = 0.0
+            for d in 0..11u64 {
+                let at = std.num.min(std.num.max(b + d, 5) - 5, FEW - 1)
+                sum += was[(a * turn + at * go) * 4 + k]
+            }
+            now[(a * turn + b * go) * 4 + k] = sum / 11.0
+        } } }
+    }
+    // Most covers are dark for the greater part: a little of the whole picture's colour everywhere, so that black takes it on.
+    let whole: [f32; 3] = [0.0002, 0.0002, 0.0002]
+    for i in 0..FEW * FEW { for k in 0..3u64 { whole[k] += now[i * 4 + k] / (FEW * FEW).to_f32() } }
+    let most: f32 = 0.0001
+    for i in 0..FEW * FEW {
+        for k in 0..3u64 { now[i * 4 + k] = now[i * 4 + k] * 0.8 + whole[k] * 0.2 }
+        let l = now[i * 4] * 0.2126 + now[i * 4 + 1] * 0.7152 + now[i * 4 + 2] * 0.0722
+        for k in 0..3u64 { now[i * 4 + k] = std.f32.max(l + (now[i * 4 + k] - l) * 1.15, 0.0) }
+        most = std.f32.max(most, now[i * 4] * 0.2126 + now[i * 4 + 1] * 0.7152 + now[i * 4 + 2] * 0.0722)
+    }
+    // The brightest place as bright as it may be, and the dark ones not far behind it.
+    for i in 0..FEW * FEW {
+        let l = std.f32.max(now[i * 4] * 0.2126 + now[i * 4 + 1] * 0.7152 + now[i * 4 + 2] * 0.0722, 0.00001)
+        let to = GROUND_LIGHT * 0.96 * std.f32.pow(l / most, 0.45)
+        // A pure colour that is this bright may be more than the screen has: then white makes up for it.
+        let top = std.f32.max(now[i * 4], std.f32.max(now[i * 4 + 1], now[i * 4 + 2])) / l * to
+        let white = if top > 1.0 { (top - 1.0) / (top - to) } else { 0.0 }
+        for k in 0..3u64 { now[i * 4 + k] = std.f32.lerp(now[i * 4 + k] / l * to, to, white) }
+    }
+    let side = MELT.to_u64()
+    let out: Vec<u8> = Vec.with_capacity(side * side * 4)
+    let grain: u32 = 7
+    for y in 0..side { for x in 0..side {
+        let (fx, fy) = ((x * (FEW - 1)).to_f32() / (side - 1).to_f32(), (y * (FEW - 1)).to_f32() / (side - 1).to_f32())
+        let (x0, y0) = (std.num.min(fx.to_u64(), FEW - 2), std.num.min(fy.to_u64(), FEW - 2))
+        let (ax, ay) = (fx - x0.to_f32(), fy - y0.to_f32())
+        for k in 0..3u64 {
+            let at = (y0 * FEW + x0) * 4 + k
+            let up = std.f32.lerp(now[at], now[at + 4], ax)
+            let low = std.f32.lerp(now[at + FEW * 4], now[at + FEW * 4 + 4], ax)
+            // Half a step of noise, or the dark ends of it show as bands.
+            grain = (grain * 1103 + 12345) % 65536
+            let c = std.f32.pow(std.f32.min(std.f32.lerp(up, low, ay), 1.0), 1.0 / 2.2) * 255.0 + grain.to_f32() / 65536.0
+            out.push(std.f32.min(c, 255.0).to_u8())
+        }
+        out.push(255)
+    } }
+    out
+}
+
+/// The picture to melt when there is no cover: three lights in the colours of `spots`.
+pub fn few_of(rgb: u32) -> Vec<u8> {
+    let tones = spots(rgb)
+    let out: Vec<u8> = []
+    for y in 0..FEW { for x in 0..FEW {
+        let at = (x.to_f32() / FEW.to_f32(), y.to_f32() / FEW.to_f32())
+        let c = mixed(tones, at.0, at.1)
+        for k in 0..3u64 { out.push(to8(c[k]).to_u8()) }
+        out.push(255)
+    } }
+    out
+}
+fn mixed(tones: Vec<u32>, x: f32, y: f32) -> [f32; 3] {
     let sum: [f32; 3] = [0.012, 0.009, 0.010]
     let all: f32 = 0.22
-    let spots: [(f32, f32); 3] = [(0.08, 0.2), (0.95, 0.35), (0.42, 1.05)]
+    let places: [(f32, f32); 3] = [(0.08, 0.2), (0.95, 0.35), (0.42, 1.05)]
     for i in 0..3u64 {
-        let (dx, dy) = (x - spots[i].0, y - spots[i].1)
+        let (dx, dy) = (x - places[i].0, y - places[i].1)
         let w = std.f32.exp((dx * dx + dy * dy) * -4.5)
         all += w
-        for k in 0..3u64 { sum[k] += part(s.tones[i], 16 - k.to_u32() * 8) * w }
+        for k in 0..3u64 { sum[k] += part(tones[i], 16 - k.to_u32() * 8) * w }
     }
-    let c: [f32; 3] = [sum[0] / all, sum[1] / all, sum[2] / all]
-    let bright = 0.2126 * std.f32.pow(c[0], 2.2) + 0.7152 * std.f32.pow(c[1], 2.2) + 0.0722 * std.f32.pow(c[2], 2.2)
+    [sum[0] / all, sum[1] / all, sum[2] / all]
+}
+
+/// The light at a place, both 0 to 1 over the window, as one colour that nothing shows through: for what floats over words.
+fn State.light_rgb(s: State, x: f32, y: f32) -> u32 {
+    let c = mixed(s.tones, x, y)
+    let bright = light_of(to8(c[0]) * 65536 + to8(c[1]) * 256 + to8(c[2]))
+    let most = PANE_LIGHT * 0.7
     let k = if bright > most { std.f32.pow(most / bright, 1.0 / 2.2) } else { 1.0 }
     to8(c[0] * k) * 65536 + to8(c[1] * k) * 256 + to8(c[2] * k)
 }
+fn State.light_in(s: State, x: f32, y: f32) -> ui.Color { ink(s.light_rgb(x / std.f32.max(s.w, 1.0), y / std.f32.max(s.h, 1.0))) }
 
-/// How bright the light in a pane is at most, and what lies between the panes: with the sheen on it red names stay at 4.5 to 1.
-const PANE_LIGHT: f32 = 0.009
-const GROUND_LIGHT: f32 = 0.0025
-
-fn State.light_in(s: State, x: f32, y: f32) -> ui.Color { s.light_at(x / std.f32.max(s.w, 1.0), y / std.f32.max(s.h, 1.0), PANE_LIGHT) }
-
-/// The light in the part of the window that starts at `x`, `y`: thin rows, each running from colour to colour. (Triangles
-/// would do, but the toolkit softens their edges, and the seams show.)
-fn draw_light(mut v: ui.View<Msg>, s: State, x: f32, y: f32, w: f32, h: f32) {
-    let step: f32 = 12.0
-    let rows = std.f32.ceil(h / step).to_u64()
-    let parts = std.num.max(std.f32.ceil(w / 330.0).to_u64(), 1)
-    let wide = w / parts.to_f32()
-    v.col("light", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.light_in(x + w * 0.5, y + h * 0.5)) }) }) { v =>
-        for j in 0..rows {
-            let at = y + (j.to_f32() + 0.5) * step
-            v.row_ix(j, ui.Box { h: px(std.f32.min(step, h - j.to_f32() * step)) }) { v =>
-                for i in 0..parts {
-                    let left = x + i.to_f32() * wide
-                    v.row_ix(i, ui.Box { w: px(wide), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: s.light_in(left, at), to: s.light_in(left + wide, at) }) }) }) { _v => {} }
-                }
-            }
-        }
+/// The edge of a pane, and the light that falls on it from above.
+fn draw_rim(mut v: ui.View<Msg>, w: f32, radius: f32) {
+    v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { radius, squircle: true, border_w: 1.0, border: .Some(white(0.24)) }) })
+    v.row("shine", ui.Box { h: px(1.0), pad: ui.Insets.xy(radius, 0.0) }) { v =>
+        for i in 0..2u64 { v.row_ix(i, ui.Box { w: px(std.f32.max(w * 0.5 - radius, 0.0)), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: white(if i == 0 { 0.0 } else { 0.62 }), to: white(if i == 0 { 0.62 } else { 0.0 }) }) }) }) { _v => {} } }
     }
 }
 
-/// A pane that fills its parent: the light, and an edge that catches it.
+/// A pane that nothing shows through, filling its parent: menus and dialogs lie over words.
 fn draw_pane(mut v: ui.View<Msg>, s: State, x: f32, y: f32, w: f32, h: f32, radius: f32) {
-    v.stack("pane", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radius, squircle: true, clip_children: true }) }) { v =>
+    v.stack("pane", ui.Box { w: px(w), h: px(h) }) { v =>
         v.decorative()
-        draw_light(mut v, s, x, y, w, h)
-        v.rect("sheen", ui.Box { h: .Fill, style: v.style(ui.Style { radius, squircle: true, gradient: .Some(ui.Gradient { from: white(0.07), to: white(0.0), vertical: true }) }) })
-        v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { radius, squircle: true, border_w: 1.0, border: .Some(white(0.30)) }) })
+        v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { radius, squircle: true, gradient: .Some(ui.Gradient { from: s.light_in(x + w * 0.5, y), to: s.light_in(x + w * 0.5, y + h), vertical: true }) }) })
+        draw_rim(mut v, w, radius)
     }
 }
 
-/// Behind the whole window, with a pane under the sidebar, the bar and the panel at the right.
-fn draw_ground(mut v: ui.View<Msg>, s: State) {
-    v.stack("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.light_at(0.5, 0.5, GROUND_LIGHT)) }) }) { v =>
+pub const PANE_ROUND: f32 = 16.0
+
+/// Behind the whole window: the light, and the panes over it, one under each part.
+fn draw_ground(mut v: ui.View<Msg>, look: Look, s: State) {
+    let e = s.edge()
+    let high = s.h - BAR_H - e
+    let main = if s.right_alone() { 0.0 } else { s.main_w() - e * 2.0 }
+    let right = s.right_w() - (if s.right_alone() { e * 2.0 } else { e })
+    let panes: [(f32, f32, f32, f32); 4] = [(e, e, s.side_w() - e, high), (s.side_w() + e, e, main, high), (s.w - e - right, e, right, high), (e, s.h - BAR_H + e, s.w - e * 2.0, BAR_H - e * 2.0)]
+    v.stack("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.light_in(s.w * 0.5, s.h * 0.5)) }) }) { v =>
         v.decorative()
-        let high = s.h - BAR_H - 6.0
-        let panes: [(f32, f32, f32, f32); 3] = [(6.0, 6.0, s.side_w() - 12.0, high), (s.w - s.right_w() + 6.0, 6.0, s.right_w() - 12.0, high), (6.0, s.h - BAR_H + 6.0, s.w - 12.0, BAR_H - 12.0)]
-        for i in 0..3u64 {
+        let light = look.covers.melted(s.light_from(), THEMES[s.theme].main)
+        if !light.is_none() { v.image("light", ui.Size { w: s.w, h: s.h }, light) }
+        for i in 0..4u64 {
             let (x, y, w, h) = panes[i]
             if w <= 0.0 { continue }
-            v.col_ix(i, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { v => draw_pane(mut v, s, x, y, w, h, 16.0) }
+            v.col_ix(i, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { v =>
+                v.stack("pane", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radius: PANE_ROUND, squircle: true, bg: .Some(ink(0x000000, PANE_DARK)) }) }) { v =>
+                    v.rect("sheen", ui.Box { h: px(std.f32.min(h, 220.0)), style: v.style(ui.Style { radius: PANE_ROUND, squircle: true, gradient: .Some(ui.Gradient { from: white(0.05), to: white(0.0), vertical: true }) }) })
+                    draw_rim(mut v, w, PANE_ROUND)
+                }
+            }
         }
     }
 }

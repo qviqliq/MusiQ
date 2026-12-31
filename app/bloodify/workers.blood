@@ -39,9 +39,19 @@ pub struct NoPicture {}
 
 priv fn paint(dir: str, made_up: str, w: Want) -> Painted needs { librespot.Web, librespot.Journal, std.sys.Fs } fails { NoPicture } {
     if w.url.starts_with("sign:") { return .Here(Pic { want: w.clone(), pixels: draw_sign(w.url, w.side), side: w.side, tokens: [] }) }
+    if w.url.starts_with(MELTED) { return .Here(Pic { want: w.clone(), pixels: melted(dir, made_up, w.url.replace(MELTED, ""))?, side: w.side, tokens: [] }) }
     let bytes = try { picture_bytes(dir, made_up, w.url)? } catch { _ => fail NoPicture {} }
     let img = try { image.decode(bytes, image.Caps.default())? } catch { _ => fail NoPicture {} }
     .Here(pic_of(move img, w)?)
+}
+
+/// The light of a picture, or of a colour: "#e0122f".
+priv fn melted(dir: str, made_up: str, of: str) -> Vec<u8> needs { librespot.Web, librespot.Journal, std.sys.Fs } fails { NoPicture } {
+    if of.starts_with("#") { return melt(few_of(rgb_of(of))) }
+    let bytes = try { picture_bytes(dir, made_up, of)? } catch { _ => fail NoPicture {} }
+    let img = try { image.decode(bytes, image.Caps.default())? } catch { _ => fail NoPicture {} }
+    let few = try { image.resample(img, FEW.to_u32(), FEW.to_u32(), .Lanczos)? } catch { _ => fail NoPicture {} }
+    melt(few.pixels)
 }
 
 /// A picture that was decoded, as `w` wants it: its middle if it isn't square, cut to size, with its colours.

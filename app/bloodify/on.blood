@@ -259,7 +259,10 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.tip = Tip {}
         }
         .GlassOn => s.glass = !s.glass
+        .ThemeTo(i) => if i < THEMES.len() { s.theme = i }
         .ToTray => s.to_tray = !s.to_tray
+        .Autostart => s.wishes.push(.Autostart(!s.autostart))
+        .StartSmall => s.start_small = !s.start_small
         .EqOn => {
             s.eq_on = !s.eq_on
             s.tell_eq()
@@ -454,6 +457,9 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.side_scroll = std.f32.min(s.side_scroll, s.side_most())
         }
         .Fullscreen => s.wishes.push(.Fullscreen)
+        .Minimize => s.wishes.push(.SmallWindow)
+        .Maximize => s.wishes.push(.ZoomWindow)
+        .CloseWindow => s.wishes.push(.CloseWindow)
         .Drag(twice) => s.wishes.push(if twice { .ZoomWindow } else { .DragWindow })
     }
 }

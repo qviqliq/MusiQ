@@ -1,6 +1,6 @@
 # Packs out\MusiQ, which app\bloodify\build.ps1 made, into out\release\MusiQ-Setup-<version>.exe. Wants clang and llvm-rc on the
 # PATH; makecab comes with Windows.
-param([string]$Version = '1.0.0')
+param([string]$Version = '1.1.0')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 $from = "$root\out\MusiQ"

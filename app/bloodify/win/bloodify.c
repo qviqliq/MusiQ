@@ -1,10 +1,11 @@
-// What the window toolkit leaves out, for Windows: dragging the window by its empty parts, remembering its
+// What the window toolkit leaves out, for Windows: a window without Windows' own title bar, dragging the window by its empty parts, remembering its
 // place, choosing folders, the clipboard. The same calls as mac/bloodify.m. All of it is called on the main thread but bl_wake,
 // bl_visible, bl_browse, bl_step and bl_give_back.
 #define COBJMACROS
 #include <windows.h>
 #include <initguid.h>
 #include <commctrl.h>
+#include <dwmapi.h>
 #include <psapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -98,9 +99,50 @@ uint64_t bl_path(uint8_t *out, uint64_t room) {
 static DWORD g_copies; // the clipboard's count when the person went to get a key
 static bool g_watch;
 
+// The window keeps the frame Windows gives it, with its shadow, its round corners and its edges to pull, but not the title
+// bar: the app draws up to the top (`draw_frame`).
+static bool fills_screen(HWND w) { return !(GetWindowLongW(w, GWL_STYLE) & WS_CAPTION); }
+static int edge_of(HWND w) {
+    UINT dpi = GetDpiForWindow(w);
+    return GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+}
+static LRESULT no_title(HWND w, WPARAM a, LPARAM b) {
+    RECT *r = &((NCCALCSIZE_PARAMS *)b)->rgrc[0];
+    LONG top = r->top;
+    LRESULT e = DefSubclassProc(w, WM_NCCALCSIZE, a, b);
+    if (e) return e;
+    r->top = top;
+    // At its largest the window stands out over the screen by its edges.
+    if (IsZoomed(w)) {
+        r->top += edge_of(w);
+        // A taskbar that hides itself needs a line of the screen, or it never comes back.
+        APPBARDATA bar = { .cbSize = sizeof bar };
+        if (SHAppBarMessage(ABM_GETSTATE, &bar) & ABS_AUTOHIDE) r->bottom -= 2;
+    }
+    return 0;
+}
+static LRESULT where(HWND w, WPARAM a, LPARAM b) {
+    POINT p = { (short)LOWORD(b), (short)HIWORD(b) };
+    RECT r;
+    ScreenToClient(w, &p);
+    GetClientRect(w, &r);
+    if (!PtInRect(&r, p)) return DefSubclassProc(w, WM_NCHITTEST, a, b);
+    // The upper edge lies inside now.
+    int dpi = (int)GetDpiForWindow(w), corner = MulDiv(12, dpi, 96);
+    if (IsZoomed(w) || p.y >= MulDiv(5, dpi, 96)) return HTCLIENT;
+    return p.x < corner ? HTTOPLEFT : p.x >= r.right - corner ? HTTOPRIGHT : HTTOP;
+}
+
+static void remember_place(void);
 static LRESULT CALLBACK ours(HWND w, UINT m, WPARAM a, LPARAM b, UINT_PTR id, DWORD_PTR more) {
     (void)id; (void)more;
     switch (m) {
+    case WM_NCCALCSIZE:
+        if (a && !fills_screen(w)) return no_title(w, a, b);
+        break;
+    case WM_NCHITTEST:
+        if (!fills_screen(w)) return where(w, a, b);
+        break;
     case WM_XBUTTONDOWN: // the two buttons on the side of a mouse: back and forward
         say(GET_XBUTTON_WPARAM(a) == XBUTTON1 ? 42 : 43, 0);
         return TRUE;
@@ -122,6 +164,9 @@ static LRESULT CALLBACK ours(HWND w, UINT m, WPARAM a, LPARAM b, UINT_PTR id, DW
         if (a == TRAY_QUIT || !tray_keeps()) break;
         ShowWindow(w, SW_HIDE);
         return 0;
+    case WM_DESTROY:
+        remember_place();
+        break;
     case WM_SHOWWINDOW: // hidden to the tray, or back from it
         atomic_store(&g_visible, a && !IsIconic(w));
         bl_wake();
@@ -152,7 +197,8 @@ static bool place_file(wchar_t *out, size_t room) {
 static void remember_place(void) {
     wchar_t path[MAX_PATH + 32];
     WINDOWPLACEMENT p = { .length = sizeof p };
-    if (!g_window || !GetWindowPlacement(g_window, &p) || !place_file(path, MAX_PATH + 32)) return;
+    // Not the whole screen: that is no place to come back to.
+    if (!g_window || fills_screen(g_window) || !GetWindowPlacement(g_window, &p) || !place_file(path, MAX_PATH + 32)) return;
     HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     if (f == INVALID_HANDLE_VALUE) return;
     DWORD n;
@@ -180,15 +226,79 @@ static BOOL CALLBACK find(HWND w, LPARAM out) {
     return FALSE;
 }
 
-void bl_before(void) {}
+// ---- started by Windows
+
+#define RUN L"Software\\Microsoft\\Windows\\CurrentVersion\\Run"
+// Where the Task Manager writes that somebody turned it off there: an odd number at the beginning.
+#define ALLOWED L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"
+
+int32_t bl_autostart(int32_t on) {
+    if (on == 0) RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, L"MusiQ");
+    if (on == 1) {
+        wchar_t me[MAX_PATH], line[MAX_PATH + 20];
+        DWORD n = GetModuleFileNameW(NULL, me, MAX_PATH);
+        if (n && n < MAX_PATH) {
+            swprintf(line, MAX_PATH + 20, L"\"%ls\" --autostart", me);
+            RegSetKeyValueW(HKEY_CURRENT_USER, RUN, L"MusiQ", REG_SZ, line, (DWORD)((wcslen(line) + 1) * 2));
+            RegDeleteKeyValueW(HKEY_CURRENT_USER, ALLOWED, L"MusiQ");
+        }
+    }
+    if (RegGetValueW(HKEY_CURRENT_USER, RUN, L"MusiQ", RRF_RT_REG_SZ, NULL, NULL, NULL)) return 0;
+    BYTE told[64];
+    DWORD n = sizeof told;
+    return RegGetValueW(HKEY_CURRENT_USER, ALLOWED, L"MusiQ", RRF_RT_REG_BINARY, NULL, told, &n) || !n || !(told[0] & 1);
+}
+
+// The toolkit shows its window as soon as it makes it. To stay hidden without a flash, the wish to show is taken out.
+static _Atomic bool g_hidden = false;
+static HWND g_made;
+static HHOOK g_hook;
+void bl_unhide(void) { atomic_store(&g_hidden, false); }
+
+static LRESULT CALLBACK stays_hidden(HWND w, UINT m, WPARAM a, LPARAM b, UINT_PTR id, DWORD_PTR more) {
+    (void)id; (void)more;
+    if (m == WM_WINDOWPOSCHANGING && atomic_load(&g_hidden)) {
+        WINDOWPOS *p = (WINDOWPOS *)b;
+        p->flags = (p->flags & ~(UINT)SWP_SHOWWINDOW) | SWP_NOACTIVATE;
+    }
+    return DefSubclassProc(w, m, a, b);
+}
+static LRESULT CALLBACK made(int what, WPARAM a, LPARAM b) {
+    if (what == HCBT_CREATEWND && !g_made) {
+        const CREATESTRUCTW *c = ((CBT_CREATEWNDW *)b)->lpcs;
+        if (!c->hwndParent && (c->style & WS_CAPTION) == WS_CAPTION && (c->style & WS_THICKFRAME)) {
+            g_made = (HWND)a;
+            SetWindowSubclass(g_made, stays_hidden, 2, 0);
+        }
+    }
+    return CallNextHookEx(g_hook, what, a, b);
+}
+void bl_before(int32_t hidden) {
+    if (!hidden) return;
+    atomic_store(&g_hidden, true);
+    g_hook = SetWindowsHookExW(WH_CBT, made, NULL, GetCurrentThreadId());
+}
+
+void bl_edge(void) {
+    COLORREF line = tray_edge();
+    if (g_window) DwmSetWindowAttribute(g_window, 34 /* DWMWA_BORDER_COLOR */, &line, sizeof line);
+}
+
 int32_t bl_setup(uint64_t host) {
     atomic_store(&g_host, host);
-    EnumThreadWindows(GetCurrentThreadId(), find, (LPARAM)&g_window);
+    if (g_hook) UnhookWindowsHookEx(g_hook);
+    g_hook = NULL;
+    g_window = g_made;
+    if (!g_window) EnumThreadWindows(GetCurrentThreadId(), find, (LPARAM)&g_window);
     if (!g_window) return 0;
     SetWindowSubclass(g_window, ours, 1, 0);
+    bl_edge();
+    SetWindowPos(g_window, NULL, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     go_to_place();
     now_begin(g_window, say);
     tray_begin(g_window, say);
+    if (atomic_load(&g_hidden) && !tray_begun()) tray_show(); // nothing else could bring it back
+    atomic_store(&g_visible, IsWindowVisible(g_window) && !IsIconic(g_window));
     return 1;
 }
 
@@ -214,6 +324,19 @@ void bl_size(double *w, double *h) {
     *h = r.bottom / k;
 }
 
+// Around a change of the zoom, 0 before it and 1 after it. The toolkit makes the window larger by the zoom, and takes it for
+// lower than it is by the title that `no_title` took away. So the window gets its own size back, and the toolkit is told
+// what is inside.
+void bl_zoomed(int32_t after) {
+    static RECT was;
+    if (!g_window || IsIconic(g_window)) return;
+    if (!after) { GetWindowRect(g_window, &was); return; }
+    if (!IsZoomed(g_window) && !fills_screen(g_window)) SetWindowPos(g_window, NULL, was.left, was.top, was.right - was.left, was.bottom - was.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    RECT r;
+    GetClientRect(g_window, &r);
+    SendMessageW(g_window, WM_SIZE, IsZoomed(g_window) ? SIZE_MAXIMIZED : SIZE_RESTORED, MAKELPARAM(r.right, r.bottom));
+}
+
 void bl_lights(int32_t on) { (void)on; }
 void bl_drag(int32_t twice) {
     if (!g_window) return;
@@ -221,6 +344,12 @@ void bl_drag(int32_t twice) {
     if (!(GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000)) return;
     ReleaseCapture();
     PostMessageW(g_window, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);
+}
+int32_t bl_frame(void) { return !g_window || fills_screen(g_window) ? 0 : IsZoomed(g_window) ? 2 : 1; }
+void bl_window(int32_t what) {
+    if (!g_window) return;
+    if (what) PostMessageW(g_window, WM_CLOSE, 0, 0);
+    else PostMessageW(g_window, WM_SYSCOMMAND, SC_MINIMIZE, 0);
 }
 void bl_fullscreen(void) { blood_ui_toggle_fullscreen(atomic_load(&g_host)); }
 void bl_hide_pointer(void) { SetCursor(NULL); }

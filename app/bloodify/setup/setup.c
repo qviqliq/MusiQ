@@ -307,6 +307,9 @@ static bool work(void) {
     drop_folders(&l);
     RemoveDirectoryW(g_dir);
     RegDeleteKeyW(HKEY_CURRENT_USER, KEY);
+    // MusiQ writes this itself, when it is to start with Windows.
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", L"MusiQ");
+    RegDeleteKeyValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run", L"MusiQ");
     if (g_data && known(&FOLDERID_LocalAppData, base) && join(data, base, L"MusiQ")) drop_tree(data);
     return true;
 }

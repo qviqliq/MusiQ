@@ -17,7 +17,10 @@ pub layer Trail: librespot.Journal needs { MacAny } { fn note(line: str) { if li
 /// What only the window's thread may.
 pub extern service MacWindow {
     fn host(h: u64) = "bl_host"
-    fn before() = "bl_before"
+    /// With 1 the window that comes next stays hidden, until the icon beside the clock shows it.
+    fn before(hidden: i32) = "bl_before"
+    /// Whether the system starts MusiQ: 1 and 0 change it, -1 only asks. Answers how it is then.
+    fn autostart(on: i32) -> i32 = "bl_autostart"
     /// While AppKit keeps the thread to itself (an edge of the window is pulled), lets it go on until it needs a round of
     /// ours, and answers 1; otherwise 0.
     fn follow() -> i32 = "bl_follow"
@@ -35,6 +38,14 @@ pub extern service MacWindow {
     fn tray(words: [u8], flags: i32) = "bl_tray"
     fn lights(on: i32) = "bl_lights"
     fn drag(twice: i32) = "bl_drag"
+    /// What `State.frame` says; always 0 on a Mac, which draws the frame itself.
+    fn frame() -> i32 = "bl_frame"
+    /// The theme, for the window's edge and the menu beside the clock: see `g_paint` in `win/tray.c`. Nothing on a Mac.
+    fn colours(rgb: [u32]) = "bl_colours"
+    /// Before and after a change of the zoom, 0 and 1: the window stays as large as it was. Nothing on a Mac.
+    fn zoomed(after: i32) = "bl_zoomed"
+    /// 0 makes the window small, 1 closes it.
+    fn window(what: i32) = "bl_window"
     fn fullscreen() = "bl_fullscreen"
     fn hide_pointer() = "bl_hide_pointer"
     fn copy_text(s: [u8]) = "bl_copy"

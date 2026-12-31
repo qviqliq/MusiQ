@@ -266,7 +266,8 @@ static BOOL not_by_itself(id self, SEL _cmd) { (void)self; (void)_cmd; return NO
 // asks for three before we get to see the layer, and one that was made is never given back.
 static void (*g_count)(id, SEL, NSUInteger);
 static void two(id s, SEL c, NSUInteger n) { (void)n; g_count(s, c, 2); }
-void bl_before(void) {
+void bl_before(int32_t hidden) {
+    (void)hidden;
     if (!g_count) g_count = (void (*)(id, SEL, NSUInteger))method_setImplementation(class_getInstanceMethod(CAMetalLayer.class, @selector(setMaximumDrawableCount:)), (IMP)two);
 }
 
@@ -563,6 +564,11 @@ void bl_drag(int32_t twice) {
     NSEvent *e = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:g_window.mouseLocationOutsideOfEventStream modifierFlags:0 timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:g_window.windowNumber context:nil eventNumber:0 clickCount:1 pressure:1];
     if ((NSEvent.pressedMouseButtons & 1) != 0) later(^{ [g_window performWindowDragWithEvent:e]; });
 }
+int32_t bl_frame(void) { return 0; }
+int32_t bl_autostart(int32_t on) { (void)on; return 0; }
+void bl_zoomed(int32_t after) { (void)after; }
+void bl_colours(const uint32_t *rgb, size_t n) { (void)rgb; (void)n; }
+void bl_window(int32_t what) { if (what) [g_window performClose:nil]; else [g_window miniaturize:nil]; }
 void bl_fullscreen(void) { [g_window toggleFullScreen:nil]; }
 void bl_hide_pointer(void) { [NSCursor setHiddenUntilMouseMoves:YES]; }
 void bl_front(void) {

@@ -119,6 +119,24 @@ pub fn Covers.touch(c: Covers, url: str, big: bool) {
 /// Now and then is enough.
 pub fn Covers.touching(c: Covers) -> bool { c.frame % 32 == 0 }
 
+/// The light for the glass, from the picture `url`, or in the colour `rgb` where there is none. Until it is here the one
+/// before stays.
+pub fn Covers.melted(c: Covers, url: str, rgb: u32) -> ui.ImageId {
+    let plain = "$MELTED#${std.text.fmt_hex_u64(rgb.to_u64(), 6)}"
+    let its = Want { url: if url.is_empty() { plain.clone() } else { "$MELTED$url" }, side: MELT }
+    // One that can't be had is asked for once.
+    let name = if c.asked.get_cloned(its) ?? false { plain } else { its.url.clone() }
+    let now = c.sign(name, MELT)
+    c.whole.with { mut m =>
+        if !now.is_none() {
+            m.insert(MELTED.clone(), name.clone())
+            return now
+        }
+        if m.get_cloned(MELTED) is .Some(old) { c.sign(old, MELT) } else { now }
+    }
+}
+pub const MELTED: str = "melt:"
+
 /// One of our own signs at so many pixels; `workers.blood` draws it.
 pub fn Covers.sign(c: Covers, url: str, side: u32) -> ui.ImageId {
     let key = Want { url: url.clone(), side }

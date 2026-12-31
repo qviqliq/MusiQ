@@ -124,8 +124,13 @@ pub enum Msg {
     EqOn
     Speak(Lang)
     GlassOn
+    /// One of `THEMES`.
+    ThemeTo(u64)
     /// Whether the window's cross only hides it.
     ToTray
+    /// Whether Windows starts MusiQ, and whether it then shows only beside the clock.
+    Autostart
+    StartSmall
     EqBand { band: u64, db: f32 }
     EqPreset(u64)
     Palette
@@ -185,6 +190,8 @@ pub enum Msg {
     Resized { w: f32, h: f32, focused: bool, scale: f32 }
     Fullscreen
     Drag(bool)
+    /// The window's own buttons.
+    Minimize, Maximize, CloseWindow
     Tick
 }
 
@@ -392,12 +399,21 @@ pub struct State {
     pub lang: Lang = .English
     /// Panels as of glass: they let through what lies behind them.
     pub glass: bool = false
+    /// The place in `THEMES` of the colours that were chosen.
+    pub theme: u64 = 0
     /// The window's cross only hides it: MusiQ goes on beside the clock.
     pub to_tray: bool = false
+    /// As Windows has it, not as MusiQ remembers it: it can be turned off in the Task Manager too.
+    pub autostart: bool = false
+    pub start_small: bool = false
     /// The light in the glass, `Look.tones`; empty without.
     pub tones: Vec<u32> = []
     /// How high the columns at the foot of the player stand, 0 to 1 from the lows to the highs; none while nothing plays.
     pub columns: Vec<f32> = []
+    /// Where on the colour wheel the first of them stands, 0 to 1.
+    pub hue: f32 = 0.0
+    /// The window's frame is ours to draw: 0 it isn't, or the window fills the screen; 1 it is; 2 and the window is at its largest.
+    pub frame: i32 = 0
     pub lib: Library = Library {}
     pub queue: Queue = Queue {}
     pub who: Who = .Asking
@@ -646,6 +662,6 @@ pub enum Order {
 
 /// For macOS.
 @derive(Eq)
-pub enum Wish { Fullscreen, Copy(str), Folder, DragWindow, ZoomWindow, Reveal(str), Say(str), Browse(str), Details,
+pub enum Wish { Fullscreen, Copy(str), Folder, DragWindow, ZoomWindow, SmallWindow, CloseWindow, Autostart(bool), Reveal(str), Say(str), Browse(str), Details,
     /// The clipboard is looked at once, for a key.
     PasteKey, WatchKey }

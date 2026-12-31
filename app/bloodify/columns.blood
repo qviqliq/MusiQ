@@ -5,7 +5,12 @@ namespace bloodify
 /// So long from one picture of them to the next: 30 a second.
 pub const DANCE_MS: i64 = 33
 
-pub struct Dancers { priv hand: Hand, priv at: u64 = 0 }
+/// In so many seconds their colours go once around the wheel.
+const HUE_S: f64 = 24.0
+/// The part of the wheel that is seen along the row at once.
+const HUE_WIDE: f32 = 0.42
+
+pub struct Dancers { priv hand: Hand, priv at: u64 = 0, pub hue: f32 = 0.0 }
 
 pub fn Dancers.new() -> Dancers { Dancers { hand: Hand { ear: [], turn: 0, heard: 0, part: [] } } }
 
@@ -20,6 +25,7 @@ pub fn Dancers.turn(mut d: Dancers, on: bool, was: Now, t: u64, ring: std.sync.M
     if t < d.at + DANCE_MS.to_u64() * 900_000 { return false }
     let step = std.f64.min((t - d.at).to_f64() / 1e9, 0.1)
     d.at = t
+    d.hue = (d.hue + (step / HUE_S).to_f32()) % 1.0
     if on {
         if d.hand.ear.is_empty() { d.hand.ear.push(visuals.Ear.new()) }
         d.hand.listen(was, t, ring, step, 1.0)
@@ -33,4 +39,20 @@ pub fn Dancers.turn(mut d: Dancers, on: bool, was: Now, t: u64, ring: std.sync.M
     }
     if top < 0.02 { out = [] }
     true
+}
+
+/// The colour of the column at `x`, 0 to 1 along the row. Each is made as light as the next, for the words over them: blue
+/// would be dark and yellow glaring.
+fn State.column_rgb(s: State, x: f32) -> u32 {
+    let h = (s.hue + x * HUE_WIDE) % 1.0 * 6.0
+    let c: [f32; 3] = [
+        std.f32.clamp((h - 3.0).abs() - 1.0, 0.0, 1.0)
+        std.f32.clamp(2.0 - (h - 2.0).abs(), 0.0, 1.0)
+        std.f32.clamp(2.0 - (h - 4.0).abs(), 0.0, 1.0)
+    ]
+    let light = 0.30 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+    let white = std.f32.clamp((0.52 - light) / (1.0 - light), 0.12, 0.45)
+    let k = std.f32.min(0.62 / (light + (1.0 - light) * white), 1.0)
+    for y in mut c { y = (y + (1.0 - y) * white) * k }
+    to8(c[0]) * 65536 + to8(c[1]) * 256 + to8(c[2])
 }

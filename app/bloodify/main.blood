@@ -10,6 +10,8 @@ pub struct Mode {
     pub home: str = ""
     /// The made-up library instead of Spotify.
     pub pretend: bool = false
+    /// Started by the system, not by somebody.
+    pub by_system: bool = false
     /// Messages to send at these milliseconds, and when to end; for `quiet`.
     pub script: Vec<(u64, Msg)> = []
     pub until_ms: u64 = 0
@@ -159,7 +161,9 @@ priv fn window_loop(
     painted: std.sync.Channel<Painted>, screen: std.sync.Channel<ToScreen>, solo: std.sync.Channel<ToSolo>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, frame: std.sync.Mutex<Frame>, each: (u64, State) -> bool,
 ) -> u8 needs { MacAny, MacWindow, ui.WindowHost, std.sys.Clock, std.sys.Stdio } {
     let bare = mode.quiet && !mode.window
-    MacWindow.before()
+    // Windows started it: then it may stay beside the clock.
+    MacWindow.before(if s.start_small && mode.by_system { 1 } else { 0 })
+    s.autostart = !bare && MacWindow.autostart(-1) != 0
     let r = if bare { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
     defer r.close()
     let kind: Type = s.lang.type_()
@@ -176,6 +180,8 @@ priv fn window_loop(
     let ticked = false
     let dancers = Dancers.new()
     let zoomed: f32 = 1.0
+    // The theme that the window's edge and the tray were told of.
+    let themed: Option<u64> = .None
     let followed = false
     let base: (u64, f64, u64) = (0, 0.0, 0)
     loop {
@@ -187,6 +193,11 @@ priv fn window_loop(
         if dressed && !bare {
             let (w, h) = (0.0f64, 0.0f64)
             MacWindow.size(mut w, mut h)
+            let frame = MacWindow.frame()
+            if frame != s.frame {
+                s.frame = frame
+                r.invalidate(ui.app.MAIN)
+            }
             let (w, h) = ((w / s.zoom.to_f64()).to_f32(), (h / s.zoom.to_f64()).to_f32())
             if w >= 1.0 && (w != s.w || h != s.h) { on(mut s, .Resized { w, h, focused: s.focused, scale: s.scale }, mut ui.Cmds.new<Msg>()) }
         }
@@ -207,12 +218,21 @@ priv fn window_loop(
             s.tones = tones
             r.invalidate(ui.app.MAIN)
         }
+        look.glass = s.is_glass()
+        look.theme = s.theme
+        if dressed && !bare && themed != .Some(s.theme) {
+            themed = .Some(s.theme)
+            let way = s.way()
+            MacWindow.colours([way.hue(BLOOD), way.hue(BRIGHT), way.hue(0x3a1a21), way.hue(0x120c0e), way.hue(0x4a1520), way.hue(0x2a1318), way.hue(0x5a1c28), way.hue(0x1d1416)])
+        }
         look.covers.scale = s.scale * s.zoom
         look.k = s.scale * s.zoom
         // The window has to be there for it.
         if s.zoom != zoomed && r.is_open(ui.app.MAIN) {
             zoomed = s.zoom
+            if dressed && !bare { MacWindow.zoomed(0) }
             let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.set_ui_scale((s.zoom * 1000.0 + 0.5).to_u64()) }
+            if dressed && !bare { MacWindow.zoomed(1) }
             r.invalidate(ui.app.MAIN)
         }
         if s.lang.type_() != kind && dressed && r.is_open(ui.app.MAIN) {
@@ -238,7 +258,10 @@ priv fn window_loop(
             r.invalidate(ui.app.MAIN)
         }
         // They dance only where they are seen, and not for who wants a window that keeps still.
-        if dancers.turn(ticking && !(s.who is .Out | .Waiting) && MacWindow.still() == 0, n, t, ring, mut s.columns) { r.invalidate(ui.app.MAIN) }
+        if dancers.turn(ticking && !(s.who is .Out | .Waiting) && MacWindow.still() == 0, n, t, ring, mut s.columns) {
+            s.hue = dancers.hue
+            r.invalidate(ui.app.MAIN)
+        }
         let dancing = !s.columns.is_empty() && !s.stage && MacAny.visible() != 0
         let fading = look.fade_since > 0 || look.wide_since > 0
         let scripted = script < mode.script.len()
@@ -393,6 +416,12 @@ priv fn window_loop(
                 .Folder => MacWindow.folder()
                 .DragWindow => MacWindow.drag(0)
                 .ZoomWindow => MacWindow.drag(1)
+                .SmallWindow => MacWindow.window(0)
+                .Autostart(on) => {
+                    s.autostart = MacWindow.autostart(if on { 1 } else { 0 }) != 0
+                    r.invalidate(ui.app.MAIN)
+                }
+                .CloseWindow => MacWindow.window(1)
                 .Reveal(x) => MacWindow.reveal(if x.is_empty() { d.visuals } else { x })
                 .Say(_) => {}
                 .Browse(url) => MacAny.browse(url)
@@ -621,10 +650,11 @@ pub const KEEP_SONGS: u64 = 500_000_000
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Vault.Mac("MusiQ", false), soloist.Mac, ui.WindowHost, MacAny, Trail, MacWindow, visuals.d3d.Gpu } {
-        if MacWindow.alone() == 0 { return 0 }
-        // `--pretend`: a made-up library, for a look around without signing in. It keeps its things apart.
+        // `--pretend`: a made-up library, for a look around without signing in. It keeps its things apart, so it may run
+        // beside the real one.
         let pretend = std.os.args().contains("--pretend")
+        if !pretend && MacWindow.alone() == 0 { return 0 }
         let home = own_folder()
-        provide { librespot.Disk.Mac("$home/cache/songs", KEEP_SONGS) } { run_app(Mode { pretend, home: if pretend { "$home/pretend" } else { "" } }, { _ms, _s => true }) }
+        provide { librespot.Disk.Mac("$home/cache/songs", KEEP_SONGS) } { run_app(Mode { pretend, by_system: std.os.args().contains("--autostart"), home: if pretend { "$home/pretend" } else { "" } }, { _ms, _s => true }) }
     }
 }

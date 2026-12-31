@@ -21,6 +21,8 @@ pub const SEE_H: f32 = 64.0
 /// The line "Popular" over an artist's songs.
 pub const POPULAR_H: f32 = 74.0
 pub const LINE_ROW: f32 = 60.0
+/// A command in the settings.
+pub const COMMAND_H: f32 = 38.0
 /// Above the first song in the queue's panel.
 pub const LINE_TOP: f32 = 188.0
 
@@ -90,6 +92,11 @@ pub fn State.slim(s: State) -> bool { s.w < 860.0 }
 /// In a narrow window the queue and the lyrics take the page's place.
 pub fn State.right_alone(s: State) -> bool { s.slim() && (s.right is .Queue | .Lyrics) }
 pub fn State.right_w(s: State) -> f32 { if s.right_alone() { s.w - s.side_w() } else if (s.right is .None) || (s.right is .Now) && (s.play.song is .None) || s.w - s.side_w() - s.right_wide < PAGE_LEAST { 0.0 } else { s.right_wide } }
+/// The strip above the panel at the right, for the window's buttons, and how wide they are.
+pub fn State.right_top(s: State) -> f32 { if s.frame > 0 { 40.0 } else { s.edge() } }
+pub const BUTTONS_W: f32 = 120.0
+/// What they take of the page's strip: nothing when the panel stands there.
+pub fn State.buttons_w(s: State) -> f32 { if s.frame > 0 && s.right_w() == 0.0 { BUTTONS_W } else { 0.0 } }
 pub fn State.main_w(s: State) -> f32 { s.w - s.side_w() - s.right_w() }
 
 /// How the library's things stand: so many beside each other, each so wide and so high.
@@ -97,11 +104,11 @@ pub fn State.main_w(s: State) -> f32 { s.w - s.side_w() - s.right_w() }
 pub struct Cells { pub n: u64, pub w: f32, pub h: f32 }
 pub fn State.side_cells(s: State) -> Cells {
     let w = s.side_w()
-    if w == SIDE_SMALL { return Cells { n: 1, w, h: 60.0 } }
-    let room = w - 20.0
+    if w == SIDE_SMALL { return Cells { n: 1, w: w - s.edge(), h: 60.0 } }
+    let room = w - 20.0 - s.edge()
     match s.browse.shape {
-        .Compact => Cells { n: 1, w, h: 35.0 }
-        .List => Cells { n: 1, w, h: 62.0 }
+        .Compact => Cells { n: 1, w: w - s.edge(), h: 35.0 }
+        .List => Cells { n: 1, w: w - s.edge(), h: 62.0 }
         .Small => {
             let n = std.num.max((room / 82.0).to_u64(), 2)
             Cells { n, w: room / n.to_f32(), h: room / n.to_f32() }
@@ -121,7 +128,7 @@ pub fn State.side_at(s: State, x: f32, y: f32) -> Option<(u64, f32)> {
     if y < s.side_top() || y >= s.h - BAR_H || x < 0.0 || x >= s.side_w() { return .None }
     let c = s.side_cells()
     let row = (z / c.h).to_u64()
-    let col = if c.n == 1 { 0u64 } else { std.num.min((std.f32.max(x - 10.0, 0.0) / c.w).to_u64(), c.n - 1) }
+    let col = if c.n == 1 { 0u64 } else { std.num.min((std.f32.max(x - 10.0 - s.edge(), 0.0) / c.w).to_u64(), c.n - 1) }
     .Some((row * c.n + col, z / c.h - row.to_f32()))
 }
 
@@ -146,6 +153,8 @@ priv fn State.shelf_target(s: State, d: Drag) -> Target {
 }
 
 /// What the page's content has beside its margins.
+/// What a page keeps free at its sides, inside its pane.
+pub fn State.margin(s: State) -> f32 { 32.0 - s.edge() }
 pub fn State.inner_w(s: State) -> f32 { s.main_w() - 64.0 }
 pub fn State.main_h(s: State) -> f32 { s.h - BAR_H }
 
@@ -216,7 +225,7 @@ pub fn State.page(s: State) -> Page {
             let n = if s.open_shelf() is .Some(x) { x.cards.len() } else { 0 }
             Page { hero: PAGE_TOP + 96.0, shelves: [size + 74.0 for _ in 0..(n + k - 1) / k] }
         }
-        .Settings => Page { hero: 1681.0 + s.folders.len().to_f32() * 40.0 }
+        .Settings => Page { hero: 1888.0 + (commands(s).len() - 1).to_f32() * COMMAND_H + 74.0 + s.folders.len().to_f32() * 40.0 }
         .List(_) => {
             let shelves: Vec<f32> = []
             if s.sees_more() { shelves.push(SEE_H) }
@@ -256,7 +265,7 @@ pub fn State.line_top(s: State, own: bool) -> f32 {
     if own || mine == 0 { LINE_TOP } else { LINE_TOP + mine.to_f32() * LINE_ROW + 44.0 }
 }
 pub fn State.line_most(s: State) -> f32 {
-    std.f32.max(s.line_top(false) + s.queue.rest.len().to_f32() * LINE_ROW + 24.0 - s.main_h(), 0.0)
+    std.f32.max(s.line_top(false) + s.queue.rest.len().to_f32() * LINE_ROW + 24.0 - (s.main_h() - s.right_top()), 0.0)
 }
 
 /// The line of a list at `x`, `y`: of the library, the page or the queue.
@@ -264,9 +273,9 @@ pub fn State.spot_at(s: State, x: f32, y: f32) -> Spot {
     if y >= s.h - BAR_H { return .Nothing }
     if x < s.side_w() { return if s.side_at(x, y) is .Some((k, _)) && k < s.shelf.len() { .Side(s.shelf[k].i) } else { .Nothing } }
     if s.right_w() > 0.0 && x > s.w - s.right_w() {
-        if !(s.right is .Queue) { return .Nothing }
+        if !(s.right is .Queue) || y < s.right_top() { return .Nothing }
         for (own, those) in [(true, s.queue.mine.clone()), (false, s.queue.rest.clone())] {
-            let z = y + s.right_scroll - s.line_top(own)
+            let z = y - s.right_top() + s.right_scroll - s.line_top(own)
             if z >= 0.0 && z / LINE_ROW < those.len().to_f32() { return .Line(those[(z / LINE_ROW).to_u64()].key) }
         }
         return .Nothing
@@ -291,7 +300,7 @@ pub fn State.target(s: State, d: Drag) -> Target {
         return .Nowhere
     }
     if (s.right is .Queue) && d.x > s.w - s.right_w() {
-        let y = d.y + s.right_scroll
+        let y = d.y - s.right_top() + s.right_scroll
         let mine = s.queue.mine.len()
         if y < s.line_top(true) + mine.to_f32() * LINE_ROW + 22.0 || mine == 0 && y < LINE_TOP {
             let i = std.f32.max(y - LINE_TOP + LINE_ROW * 0.5, 0.0) / LINE_ROW

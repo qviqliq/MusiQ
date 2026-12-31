@@ -71,16 +71,16 @@ fn draw_look_panel(mut v: ui.View<Msg>, s: State) {
     let x = s.looks.all[s.looks.at]
     let n = s.looks.all.len()
     let h = std.f32.min(118.0 + n.to_f32() * 40.0 + x.sliders.len().to_f32() * 46.0 + 20.0, s.h - 260.0)
-    float(mut v, s, "looks", s.w - 340.0 - 24.0, 24.0, 340.0, h) { v =>
+    float(mut v, s, "looks", s.w - 340.0 - 24.0, if s.frame > 0 { 52.0 } else { 24.0 }, 340.0, h) { v =>
         v.scroll("in", ui.Box { h: .Fill, pad: ui.Insets { left: 14.0, top: 14.0, right: 14.0, bottom: 14.0 } }) { v =>
             line(mut v, "t", s.t("Visualizer"), .Fill, type_of(17.0, BOLD, TEXT))
             gap(mut v, "g", 8.0)
             for i in 0..n {
                 let on = i == s.looks.at
-                v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(if on { ink(BLOOD) } else { ui.Color.clear() }), hover_bg: .Some(if on { ink(BLOOD) } else { white(0.07) }) }) }) { v =>
+                v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(if on { ink(s.hue(BLOOD)) } else { ui.Color.clear() }), hover_bg: .Some(if on { ink(s.hue(BLOOD)) } else { white(0.07) }) }) }) { v =>
                     v.on_click(.Look(i))
                     line(mut v, "n", if s.looks.all[i].own { s.looks.all[i].name } else { s.t(s.looks.all[i].name) }, .Fill, type_of(15.5, HALF, 0xffffff))
-                    if s.looks.all[i].own { v.text("o", s.t("yours"), v.style(type_of(13.0, MEDIUM, if on { 0xffffff } else { FAINT }))) }
+                    if s.looks.all[i].own { v.text("o", s.t("yours"), v.style(type_of(13.0, MEDIUM, if on { 0xffffff } else { s.hue(FAINT) }))) }
                     if !s.looks.all[i].trouble.is_empty() { symbol(mut v, s.way(), "bad", "exclamationmark.triangle.fill", 16.0, 12.0, 2, ink(0xffb23e)) }
                 }
             }
@@ -99,7 +99,7 @@ fn draw_look_panel(mut v: ui.View<Msg>, s: State) {
                 v.col_at("s", i, ui.Box { h: px(46.0), pad: ui.Insets.xy(4.0, 0.0) }) { v =>
                     v.row("w", ui.Box { h: px(20.0), align: .Center }) { v =>
                         line(mut v, "l", s.t(k.label), .Fill, type_of(14.0, MEDIUM, 0xd9cfd0))
-                        v.text("n", decimals(now), v.style(type_of(13.0, DIGITS, FAINT)))
+                        v.text("n", decimals(now), v.style(type_of(13.0, DIGITS, s.hue(FAINT))))
                     }
                     slider(mut v, s.way(), "k", s.t(k.label), (now - k.min) / std.f32.max(k.max - k.min, 0.0001), 304.0) { r => .Slide { name: k.name.clone(), to: k.min + r * (k.max - k.min) } }
                 }
