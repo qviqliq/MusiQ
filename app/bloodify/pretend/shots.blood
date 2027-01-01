@@ -35,9 +35,10 @@ fn shot(mut sh: ui.Window, mut look: Look, s: State, path: str) needs { std.sys.
         look.covers.put(x.clone(), id, 0, [])
     } else if x.url.starts_with(MELTED) {
         let of = x.url.replace(MELTED, "")
-        let few = if of.starts_with("#") { few_of(rgb_of(of)) } else { try { image.resample(image.decode(std.sys.Fs.read("app/bloodify/pretend/covers/${of.replace("pretend:", "")}.jpg") ?? [], image.Caps.default())?, FEW.to_u32(), FEW.to_u32(), .Lanczos)?.pixels } catch { _ => continue } }
+        let plain = melted_plain(of)
+        let few: Vec<u8> = if plain is .Some(_) { [] } else { try { image.resample(image.decode(std.sys.Fs.read("app/bloodify/pretend/covers/${of.replace("pretend:", "")}.jpg") ?? [], image.Caps.default())?, FEW.to_u32(), FEW.to_u32(), .Lanczos)?.pixels } catch { _ => continue } }
         any = true
-        let id = sh.upload_image(melt(few), x.side.to_u64(), x.side.to_u64())
+        let id = sh.upload_image(if plain is .Some(p) { p.clone() } else { melt(few) }, x.side.to_u64(), x.side.to_u64())
         look.covers.put(x.clone(), id, 0, [])
     } else if x.wide() {
         let got = try { image.decode(std.sys.Fs.read("app/bloodify/pretend/covers/${x.url.replace("pretend:", "")}.jpg") ?? [], image.Caps.default())? } catch { _ => continue }
@@ -61,7 +62,7 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
         if !sh.is_open() { return 2 }
         defer sh.close()
         let tongue: Lang = if std.sys.Env.var("TONGUE") is .Some(x) { Lang.of(x) } else { .English }
-        let kind: Type = match std.sys.Env.var("TYPE") ?? "" { "a" => .System, "b" => .Geist, "c" => .Serif, _ => tongue.type_() }
+        let kind: Type = match std.sys.Env.var("TYPE") ?? "" { "a" => .System, "b" => .Geist, "c" => .Serif, _ => State { lang: tongue, skin: skin_of(std.sys.Env.var("SKIN") ?? ""), glass: std.sys.Env.var("GLASS") is .Some(_) }.type_() }
         set_type(mut sh, kind, "app/bloodify/fonts")
         let mut_scale: f32 = if std.sys.Env.var("ONE") is .Some(_) { 1.0 } else { 2.0 }
         let look = Look { covers: Covers.new(), visual: ui.ImageId.none(), level: 0.0, title: kind.title_scale() }
@@ -73,7 +74,7 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
             load_cover(mut sh, mut look, "pretend:c$n", "app/bloodify/pretend/covers/c$n.jpg")
         }
         let base = pretend_state()
-        let pics: Vec<str> = ["home", "playlist", "liked", "album", "artist", "artist-wide", "artist-five", "artist-low", "liked-by", "shelf", "keys", "credits", "search", "lyrics", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "settings-wide", "settings-foot", "settings-end", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "halt-early", "early-page", "halt-account", "halt-now", "halt-slow"]
+        let pics: Vec<str> = ["home", "playlist", "liked", "album", "artist", "artist-wide", "artist-five", "artist-low", "liked-by", "shelf", "keys", "credits", "search", "lyrics", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "settings-wide", "settings-hot", "settings-low", "sleep", "mini", "mini-none", "settings-foot", "settings-end", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "halt-early", "early-page", "halt-account", "halt-now", "halt-slow"]
         for name in only { if name.starts_with("tip:") { pics.push(name.clone()) } }
         for name in pics {
             if !only.is_empty() && !only.contains(name) { continue }
@@ -110,8 +111,10 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
             }
             if s.w != 1280.0 && std.sys.Env.var("ZOOM") is .None { sh.set_logical_size(s.w.to_u32(), s.h.to_u32()) }
             s.theme = theme_of(std.sys.Env.var("THEME") ?? "")
+            s.skin = skin_of(std.sys.Env.var("SKIN") ?? "")
             s.tones = look.tones(s)
             look.theme = s.theme
+            look.skin = s.skin_now()
             look.glass = s.is_glass()
             if std.sys.Env.var("COLUMNS_ON") is .Some(_) { s.columns = [std.f32.clamp(0.72 - i.to_f32() / 64.0 * 0.45 + std.f32.sin(i.to_f32() * 1.7) * 0.2, 0.0, 1.0) for i in 0u64..64] }
             s.hue = (std.num.parse_u64(std.sys.Env.var("HUE") ?? "") ?? 0).to_f32() / 100.0
@@ -128,6 +131,29 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
 /// Brings the made-up app to the screen `name`.
 pub fn pretend_screen(mut s: State, name: str) {
     s.right = .None
+    if name == "mini" || name == "mini-none" {
+        s.mini = true
+        s.w = MINI_W
+        s.h = MINI_H
+        if name == "mini-none" { s.play = Play {} }
+        return
+    }
+    if name == "sleep" {
+        s.sleep = .At(s.today_ms + 11 * 60_000)
+        s.sleep_menu()
+        return
+    }
+    if name == "settings-hot" || name == "settings-low" {
+        s.place = .Settings
+        s.h = 1040.0
+        s.w = 1280.0
+        s.scroll.insert(s.place.key(), if name == "settings-hot" { 560.0 } else { 9999.0 })
+        s.cross = 6
+        s.hot_on = true
+        s.hot_bad = 4
+        s.hot_rec = .Some(1)
+        return
+    }
     if name == "wide" || name == "wide-now" { s.right = .Now }
     screen_of(mut s, name)
     s.shelve()
@@ -293,7 +319,7 @@ priv fn screen_of(mut s: State, name: str) {
         "stage-look" => {
             s.stage = true
             s.stage_settings = true
-            s.looks = Looks { at: 1, all: [LookInfo { id: "light-show", name: "Light show" }, LookInfo { id: "melt", name: "Melt", sliders: [Slider { name: FROM_COVER.clone(), label: "Colours", min: 0.0, max: 1.0, step: 1.0, usual: 0.0, options: ["Its own", "From the cover"] }, Slider { name: "speed", label: "Speed", min: 0.0, max: 2.0, step: 0.01, usual: 1.0 }, Slider { name: "swirl", label: "Swirl", min: 0.0, max: 2.0, step: 0.01, usual: 1.3 }, Slider { name: "folds", label: "Folds", min: 0.0, max: 1.0, step: 0.01, usual: 0.5 }] }, LookInfo { id: "blocks", name: "Blocks" }, LookInfo { id: "minimal", name: "Minimal" }, LookInfo { id: "mine", name: "My first one", own: true }] }
+            s.looks = Looks { at: 1, all: [LookInfo { id: "light-show", name: "Light show" }, LookInfo { id: "melt", name: "Melt", sliders: [Slider { name: FROM_COVER.clone(), label: "Colours", min: 0.0, max: 1.0, step: 1.0, usual: 0.0, options: ["Its own", "From the cover"] }, Slider { name: "speed", label: "Speed", min: 0.0, max: 2.0, step: 0.01, usual: 1.0 }, Slider { name: "swirl", label: "Swirl", min: 0.0, max: 2.0, step: 0.01, usual: 1.3 }, Slider { name: "folds", label: "Folds", min: 0.0, max: 1.0, step: 0.01, usual: 0.5 }] }, LookInfo { id: "tunnel", name: "Tunnel" }, LookInfo { id: "blocks", name: "Blocks" }, LookInfo { id: "minimal", name: "Minimal" }, LookInfo { id: "mercury", name: "Mercury" }, LookInfo { id: "night-city", name: "Night city" }, LookInfo { id: "echo", name: "Echo" }, LookInfo { id: "mine", name: "My first one", own: true }] }
         }
         "welcome" => s.who = .Out
         "no-entry" => {

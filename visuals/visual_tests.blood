@@ -28,7 +28,7 @@ test "a small visual is read" {
 }
 
 test "the visuals that come with it are read" {
-    assert looks().len() == 5
+    assert looks().len() == 8
     for l in looks() {
         let v = Visual.read(l.source)?
         assert v.name() != "" && v.about() != "" && v.sliders().len() > 3

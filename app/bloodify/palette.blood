@@ -19,7 +19,7 @@ pub fn State.key_here(s: State, key: str) -> str {
     match key.replace(" ", "") {
         "⌘K" => "K"
         "⌘L" => "/"
-        "⌘N" | "⌘1" | "⌘2" | "⌘3" | "⌘4" | "⌘," | "⌘+" | "⌘−" | "⌘+⌘−⌘0" | "⌘[" | "⌘]" | "⌘[⌘]" => ""
+        "⌘N" | "⌘1" | "⌘2" | "⌘3" | "⌘4" | "⌘," | "⌘M" | "⌘+" | "⌘−" | "⌘+⌘−⌘0" | "⌘[" | "⌘]" | "⌘[⌘]" => ""
         _ => pc_key(key)
     }
 }
@@ -31,6 +31,8 @@ fn commands(s: State) -> Vec<Hit> {
     let all = [
         Hit { label: if s.play.on { "Pause" } else { "Play" }, symbol: if s.play.on { "pause.fill" } else { "play.fill" }, keys: "Space", msg: .Toggle },
         Hit { label: "Visualizer", symbol: "sparkles.tv", keys: "V", msg: .Stage(true) },
+        Hit { label: "Mini player", symbol: "pip.enter", keys: "⌘M", msg: .Mini(true) },
+        Hit { label: "Sleep timer", symbol: "moon", msg: .SleepMenu },
         Hit { label: "Next song", symbol: "forward.fill", keys: "⌘→", msg: .Next },
         Hit { label: "Previous song", symbol: "backward.fill", keys: "⌘←", msg: .Previous },
         Hit { label: if s.queue.shuffle { "Shuffle off" } else { "Shuffle on" }, symbol: "shuffle", keys: "S", msg: .Shuffle },

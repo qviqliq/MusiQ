@@ -225,7 +225,7 @@ pub fn State.told(mut s: State, t: Told, mut cmds: ui.Cmds<Msg>) {
                 s.prepare()
             }
         }
-        .Ended(k) => if k == s.playing { s.skip(false, mut cmds) }
+        .Ended(k) => if k == s.playing && !s.sleep_now(mut cmds) { s.skip(false, mut cmds) }
         // What was made ready ahead could not be: nobody has asked for it yet.
         .Failed { ticket, .. } if ticket == 0 => {}
         .Failed { ticket, why, passing, refused } => {

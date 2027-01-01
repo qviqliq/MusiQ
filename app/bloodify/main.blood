@@ -132,6 +132,7 @@ pub fn run_app(move mode: Mode, each: (u64, State) -> bool) -> u8 needs { libres
         if s.place is .List(u) { let _ = library.try_send(.Ask(.List(u.clone()))) }
         s.tell_volume()
         s.tell_eq()
+        s.tell_cross()
         let _ = chores.try_send(.Files(.Folders(s.folders.clone())))
 
         out = window_loop(mode, d, mut s, began, news, told, deck, late, library, chores, painted, screen, solo, now, ring, frame, each)
@@ -166,7 +167,7 @@ priv fn window_loop(
     s.autostart = !bare && MacWindow.autostart(-1) != 0
     let r = if bare { ui.app.Runner.open_headless<ui.app.Main, Msg>() } else { ui.app.Runner.open<ui.app.Main, Msg>() }
     defer r.close()
-    let kind: Type = s.lang.type_()
+    let kind: Type = s.type_()
     let look = Look { covers: Covers.new(), visual: ui.ImageId.none(), level: 0.0, title: kind.title_scale() }
     defer look.close()
     let l = Lines { line: (0, 0, 0), line_at: (0, 0), hands: Hands.new(), keeper: Keeper.new(s), size: (0, 0), shown: (0, false, 0), tray: ("", 0) }
@@ -183,6 +184,10 @@ priv fn window_loop(
     // The theme that the window's edge and the tray were told of.
     let themed: Option<u64> = .None
     let followed = false
+    // What Windows was told of: the keys that are ours everywhere, whether one is waited for, whether the screen stays lit.
+    let hot: Vec<u32> = []
+    let recording = false
+    let lit = false
     let base: (u64, f64, u64) = (0, 0.0, 0)
     loop {
         // What is drawn in one round is shown at the start of the next: AppKit goes on after both.
@@ -220,9 +225,10 @@ priv fn window_loop(
         }
         look.glass = s.is_glass()
         look.theme = s.theme
-        if dressed && !bare && themed != .Some(s.theme) {
-            themed = .Some(s.theme)
-            let way = s.way()
+        look.skin = s.skin_now()
+        if dressed && !bare && themed != .Some(s.theme + s.skin * 100) {
+            themed = .Some(s.theme + s.skin * 100)
+            let way = Way { skin: if s.glass { 0 } else if s.skin == PAPER { PAPER_BAR } else { s.skin }, ..s.way() }
             MacWindow.colours([way.hue(BLOOD), way.hue(BRIGHT), way.hue(0x3a1a21), way.hue(0x120c0e), way.hue(0x4a1520), way.hue(0x2a1318), way.hue(0x5a1c28), way.hue(0x1d1416)])
         }
         look.covers.scale = s.scale * s.zoom
@@ -235,13 +241,15 @@ priv fn window_loop(
             if dressed && !bare { MacWindow.zoomed(1) }
             r.invalidate(ui.app.MAIN)
         }
-        if s.lang.type_() != kind && dressed && r.is_open(ui.app.MAIN) {
-            kind = s.lang.type_()
+        if s.type_() != kind && dressed && r.is_open(ui.app.MAIN) {
+            kind = s.type_()
             look.title = kind.title_scale()
             let _ = r.with_window(ui.app.MAIN) { mut w => set_type(mut w, kind, d.fonts) }
             r.invalidate(ui.app.MAIN)
         }
         s.today_ms = std.time.wall_ns() / 1_000_000
+        if s.sleep_turn() { r.invalidate(ui.app.MAIN) }
+        s.mini_turn()
         // The start has enough to do.
         if !mode.quiet && t - began > 15_000_000_000 { s.look_alone() }
         s.hour = if (try std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })).ok() is .Some(z) { z.time.hour.to_u64() } else { 20 }
@@ -277,6 +285,7 @@ priv fn window_loop(
                 if scripted { sh.every("script", std.time.millis(mode.beat.to_i64()), .Nothing) }
                 if s.solo.open && (s.solo.state is .Unpaired) { sh.every("pair", std.time.seconds(1), .SoloWaited) }
                 if s.look_out && !mode.quiet { sh.every("look", std.time.seconds(20), .Nothing) }
+                if s.sleep is .At(_) { sh.every("sleep", std.time.millis(400), .Nothing) }
                 if fading { sh.every("fade", std.time.millis(8), .Nothing) }
                 if s.play.loading { sh.every("load", std.time.seconds(1), .Waited) }
                 if dancing { sh.every("dance", std.time.millis(DANCE_MS), .Tick) }
@@ -425,6 +434,11 @@ priv fn window_loop(
                     r.invalidate(ui.app.MAIN)
                 }
                 .CloseWindow => MacWindow.window(1)
+                .Mini(on) => {
+                    let small = MacWindow.mini(if on { 1 } else { 0 }, (MINI_W * s.zoom).to_f64(), (MINI_H * s.zoom).to_f64()) != 0
+                    if small != s.mini { s.mini = small }
+                    r.invalidate(ui.app.MAIN)
+                }
                 .Reveal(x) => MacWindow.reveal(if x.is_empty() { d.visuals } else { x })
                 .Say(_) => {}
                 .Browse(url) => MacAny.browse(url)
@@ -468,6 +482,26 @@ priv fn window_loop(
             let _ = r.with_window(ui.app.MAIN) { mut w => let _ = w.clear_external(slot) }
         }
 
+        if dressed && !bare {
+            let want = s.hot_wanted()
+            if want != hot {
+                hot = want
+                let bad = MacWindow.hotkeys(hot)
+                // While one is chosen the others keep what is said of them.
+                if !hot.is_empty() || !s.hot_on { s.hot_bad = bad }
+                s.stirs += 1
+                r.invalidate(ui.app.MAIN)
+            }
+            if (s.hot_rec is .Some(_)) != recording {
+                recording = s.hot_rec is .Some(_)
+                MacWindow.record(if recording { 1 } else { 0 })
+            }
+            let light = s.stage && s.play.on && MacAny.visible() != 0
+            if light != lit {
+                lit = light
+                MacWindow.lit(if lit { 1 } else { 0 })
+            }
+        }
         if s.play.on != l.busy && !bare {
             l.busy = s.play.on
             MacWindow.busy(if l.busy { 1 } else { 0 })
@@ -552,7 +586,7 @@ priv fn State.line_of_mac(s: State, bare: bool) -> i32 needs { MacWindow } {
     if bare || !s.play.on || s.play.loading || s.stage || s.total() == 0 || (s.who is .Out | .Waiting) { return 0 }
     if s.menu is .Some(_) || s.side_menu || s.adder is .Some(_) || s.palette is .Some(_) || s.dialog is .Some(_) || s.tip.shown || s.drag is .Some(d) && d.live { return 0 }
     let y = MacWindow.pointer_up() / s.zoom.to_f64()
-    (if s.play.held is .Some(_) || y > 74.0 && y < 98.0 { 0 } else { 1 }) + (if s.w >= 1200.0 { 2 } else { 0 })
+    (if s.play.held is .Some(_) || y > 74.0 && y < 98.0 { 0 } else { 1 }) + (if s.w >= TIME_FROM { 2 } else { 0 })
 }
 priv fn State.total(s: State) -> u64 { if s.song_now() is .Some(x) { x.ms } else { 0 } }
 

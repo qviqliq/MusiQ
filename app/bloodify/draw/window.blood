@@ -4,13 +4,18 @@ namespace bloodify
 pub fn draw(mut v: ui.View<Msg>, look: Look, s: State) {
     // Asked for so that the toolkit draws anew for every size, instead of laying out the old parts again.
     let _ = v.width()
-    v.stack("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(s.hue(BACK))) }) }) { v =>
+    v.stack("window", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if s.skin_now() > 0 && s.floats() { ink(SKINS[s.skin].ground) } else { s.ink(s.hue(BACK)) }) }) }) { v =>
+        if s.mini {
+            draw_mini(mut v, look, s)
+            mini_keys(mut v)
+            return
+        }
         if s.who is .Out | .Waiting {
             draw_welcome(mut v, look, s)
         } else if s.stage {
             draw_stage(mut v, look, s)
         } else {
-            if s.is_glass() { draw_ground(mut v, look, s) }
+            if s.is_glass() { draw_ground(mut v, look, s) } else if s.floats() { draw_floor(mut v, look, s) }
             v.col("all", ui.Box { h: .Fill }) { v =>
                 v.row("up", ui.Box { h: px(s.h - BAR_H) }) { v =>
                     let all = stamp(s.window_stamp(look))
@@ -63,7 +68,7 @@ fn draw_frame(mut v: ui.View<Msg>, look: Look, s: State) {
     v.row("frame", ui.Box { h: px(FRAME_H) }) { v =>
         v.stack("left", ui.Box { w: px(if whole { s.w } else { s.side_w() }), h: .Fill }) { v =>
             v.row("name", ui.Box { h: .Fill, align: .Center, justify: if s.side_w() == SIDE_SMALL && !whole { .Center } else { .Start }, pad: ui.Insets { left: if s.side_w() == SIDE_SMALL && !whole { 0.0 } else { 22.0 }, top: 6.0, right: 0.0, bottom: 0.0 } }) { v =>
-                word(mut v, "n", "MusiQ", type_of(20.0 * look.title, TITLES, if s.focused { TEXT } else { s.hue(FAINT) }))
+                word(mut v, "n", "MusiQ", s.type_of(20.0 * look.title, TITLES, if s.focused { TEXT } else { s.hue(FAINT) }))
             }
             v.on_input { move e => frame_input(e) }
         }
@@ -73,6 +78,7 @@ fn draw_frame(mut v: ui.View<Msg>, look: Look, s: State) {
         }
     }
     v.row("buttons", ui.Box { h: px(TOP_H), gap: 0.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 8.0, bottom: 0.0 } }) { v =>
+        if !(s.who is .Out | .Waiting) { frame_button(mut v, s, "mini", "\u{EE49}", s.t("Mini player"), .Mini(true)) }
         frame_button(mut v, s, "small", "\u{E921}", s.t("Minimize"), .Minimize)
         frame_button(mut v, s, "large", if s.frame == 2 { "\u{E923}" } else { "\u{E922}" }, if s.frame == 2 { s.t("Restore") } else { s.t("Maximize") }, .Maximize)
         frame_button(mut v, s, "close", "\u{E8BB}", s.t("Close"), .CloseWindow)
@@ -86,10 +92,10 @@ fn frame_button(mut v: ui.View<Msg>, s: State, key: str, glyph: str, label: str,
     let hot = v.hover_within(v.scope_id().child(key))
     let close = msg is .CloseWindow
     v.stack(key, ui.Box { w: px(36.0), h: px(32.0) }) { v =>
-        unseen(mut v, "b", label, ui.Style { radius: 9.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(if close { ink(BLOOD) } else { white(0.10) }), pressed_bg: .Some(if close { ink(0xb80d24) } else { white(0.17) }) }, msg)
+        unseen(mut v, "b", label, ui.Style { radius: 9.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(if close { s.ink(BLOOD) } else { s.white(0.10) }), pressed_bg: .Some(if close { s.ink(0xb80d24) } else { s.white(0.17) }) }, msg)
         v.col("i", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
             v.decorative()
-            v.text("g", glyph, v.style(ui.Style { font: ui.Font.sized(10.5, SIGNS), color: .Some(ink(if hot { 0xffffff } else if s.focused { 0xd3c9cb } else { s.hue(FAINT) })) }))
+            v.text("g", glyph, v.style(ui.Style { font: ui.Font.sized(10.5, SIGNS), color: .Some(s.ink(if hot && close { 0xfffffe } else if hot { 0xffffff } else if s.focused { 0xd3c9cb } else { s.hue(FAINT) })) }))
         }
     }
 }
@@ -106,7 +112,7 @@ priv fn drop_edge(size: f32, part: f32) -> ui.canvas.Pt {
 }
 
 fn draw_drop(mut v: ui.View<Msg>, way: Way, key: str, size: f32) {
-    v.canvas_static("$key${way.theme}", ui.Size { w: size, h: size }) { mut c =>
+    v.canvas_static("$key${way.theme}:${way.skin}", ui.Size { w: size, h: size }) { mut c =>
         // Outline points joined to the middle; the canvas only knows triangles, each with a soft edge. So each one covers its
         // neighbour's edge, or there would be a line between them.
         let n: u64 = 100 // it takes some 127 in all
@@ -123,22 +129,22 @@ fn draw_drop(mut v: ui.View<Msg>, way: Way, key: str, size: f32) {
 }
 
 fn draw_welcome(mut v: ui.View<Msg>, look: Look, s: State) {
-    v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(s.hue(0x3a0711)), to: ink(s.hue(BACK)), vertical: true }) }) })
+    v.rect("light", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: s.ink(s.hue(0x3a0711)), to: s.ink(s.hue(BACK)), vertical: true }) }) })
     v.col("in", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 0.0 }) { v =>
         draw_drop(mut v, s.way(), "drop", 132.0)
         gap(mut v, "g", 22.0)
-        v.text("t", "MusiQ", v.style(ui.Style { color: .Some(ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, TITLES, .Center) }))
+        v.text("t", "MusiQ", v.style(ui.Style { color: .Some(s.ink(0xffffff)), font: ui.Font.aligned(68.0 * look.title, TITLES, .Center) }))
         gap(mut v, "g1", 10.0)
         let waiting = s.who is .Waiting
-        v.text("a", if !s.no_entry.is_empty() { s.sentence(s.no_entry) } else if waiting { s.t("Say yes on Spotify's page in your browser") } else { s.t("Sign in to get your music") }, v.style(ui.Style { color: .Some(ink(if s.no_entry.is_empty() { TEXT } else { s.hue(BRIGHT) })), font: ui.Font.aligned(18.0, REGULAR, .Center) }))
+        v.text("a", if !s.no_entry.is_empty() { s.sentence(s.no_entry) } else if waiting { s.t("Say yes on Spotify's page in your browser") } else { s.t("Sign in to get your music") }, v.style(ui.Style { color: .Some(s.ink(if s.no_entry.is_empty() { TEXT } else { s.hue(BRIGHT) })), font: ui.Font.aligned(18.0, REGULAR, .Center) }))
         if !waiting && s.no_entry.is_empty() {
             gap(mut v, "gp", 6.0)
-            v.text("p", s.t("You'll need Spotify Premium"), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.0, REGULAR, .Center) }))
+            v.text("p", s.t("You'll need Spotify Premium"), v.style(ui.Style { color: .Some(s.ink(DIM)), font: ui.Font.aligned(15.0, REGULAR, .Center) }))
         }
         gap(mut v, "g2", 30.0)
-        if waiting { spinner(mut v, "s", 44.0, ink(s.hue(BLOOD))) } else { pill(mut v, s.way(), "in", s.t("Sign in with Spotify"), "", true, .SignIn) }
+        if waiting { spinner(mut v, "s", 44.0, s.ink(s.hue(BLOOD))) } else { pill(mut v, s.way(), "in", s.t("Sign in with Spotify"), "", true, .SignIn) }
         gap(mut v, "g3", 14.0)
-        if !waiting { words_button(mut v, "guest", s.t("Only play the songs on this PC"), type_of(14.5, REGULAR, DIM), .Guest) }
+        if !waiting { words_button(mut v, s.way(), "guest", s.t("Only play the songs on this PC"), s.type_of(14.5, REGULAR, DIM), .Guest) }
     }
 }
 
@@ -205,6 +211,7 @@ fn keys(mut v: ui.View<Msg>, s: State) {
     letter(mut v, 'r', none, .Repeat)
     letter(mut v, 'm', none, .Mute)
     letter(mut v, 'a', none, .AdderNow)
+    letter(mut v, 'm', cmd, .Mini(true))
     v.key(ch('f'), ui.Mods { cmd: true, ctrl: true }, .Fullscreen)
     if s.stage {
         letter(mut v, 'n', none, .NextLook(true))

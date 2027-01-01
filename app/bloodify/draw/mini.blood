@@ -1,0 +1,58 @@
+/// The small window that lies over all others: the cover, the song, its buttons, and the columns behind them. It is moved by
+/// any part that is no button, and a double click there brings the whole window back.
+namespace bloodify
+
+fn draw_mini(mut v: ui.View<Msg>, look: Look, s: State) {
+    let b = s.bar()
+    v.stack("mini", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: b.ink(if b.skin > 0 { SKINS[b.skin].raised } else { b.hue(0x1f1114) }), to: b.ink(b.hue(0x0e0a0b)), vertical: true }) }) }) { v =>
+        v.on_input { move e => match e.kind {
+            .Down { button: .Left, clicks } => .Send(if clicks == 2 { .Mini(false) } else { .Drag(false) })
+            .Wheel { dy, .. } => .Send(.VolumeBy(0.0 - dy * 0.0022))
+            _ => .Pass
+        } }
+        draw_columns(mut v, s)
+        v.row("in", ui.Box { h: .Fill, gap: 14.0, pad: ui.Insets { left: 14.0, top: 12.0, right: 8.0, bottom: 0.0 } }) { v =>
+            let song = s.song_now()
+            if song is .Some(x) { cover(mut v, look, "c", x.cover, x.album, MINI_COVER, if b.skin == VINYL { MINI_COVER * 0.5 } else { b.curve(8.0) }) } else { cover(mut v, look, "c", "", "MusiQ", MINI_COVER, if b.skin == VINYL { MINI_COVER * 0.5 } else { b.curve(8.0) }) }
+            v.col("w", ui.Box { w: .Fill, h: px(MINI_COVER + 6.0) }) { v =>
+                v.row("top", ui.Box { h: px(44.0) }) { v =>
+                    v.col("song", ui.Box { w: .Fill }) { v =>
+                        if song is .Some(x) {
+                            line(mut v, "t", x.name, .Fill, b.type_of(15.5, HALF, TEXT))
+                            line(mut v, "b", if s.play.trouble.is_empty() { x.by } else { s.sentence(s.play.trouble) }, .Fill, b.type_of(13.5, REGULAR, if s.play.trouble.is_empty() { b.quiet() } else { BRIGHT }))
+                        } else { line(mut v, "t", s.t("Nothing plays yet"), .Fill, b.type_of(15.0, REGULAR, DIM)) }
+                    }
+                    icon(mut v, b, "whole", "pip.exit", s.t("Whole window"), 30.0, 13.0, DIM, .Mini(false))
+                    icon(mut v, b, "x", "xmark", s.t("Close"), 30.0, 11.0, DIM, .CloseWindow)
+                }
+                v.row("keys", ui.Box { h: px(40.0), gap: 6.0, align: .Center }) { v =>
+                    icon(mut v, b, "back", "backward.fill", s.t("Previous"), 36.0, 17.0, TEXT, .Previous)
+                    play_button(mut v, look, s, 38.0)
+                    icon(mut v, b, "next", "forward.fill", s.t("Next"), 36.0, 17.0, TEXT, .Next)
+                    v.space()
+                    if s.play.song is .Some(n) { heart(mut v, look, b, s, "like", s.lib.liked.contains(n), 34.0, 18.0, .LikeNow) }
+                    icon(mut v, b, "mute", if s.muted || s.volume == 0.0 { "speaker.slash.fill" } else { "speaker.wave.2.fill" }, s.t("Mute"), 34.0, 15.0, DIM, .Mute)
+                }
+            }
+        }
+        v.col("foot", ui.Box { h: .Fill, justify: .End }) { v => draw_vein(mut v, look, s, s.w) }
+    }
+}
+const MINI_COVER: f32 = 84.0
+
+/// The keys of the small window: what is about the song, and the way back.
+fn mini_keys(mut v: ui.View<Msg>) {
+    let none = ui.Mods {}
+    let cmd = ui.Mods { cmd: true }
+    v.key(.Escape, none, .Mini(false))
+    letter(mut v, 'm', cmd, .Mini(false))
+    v.key(ch('q'), cmd, .Quit)
+    v.key(.Space, none, .Toggle)
+    v.key(.Left, cmd, .Previous)
+    v.key(.Right, cmd, .Next)
+    v.key(.Left, none, .SeekBy(-5))
+    v.key(.Right, none, .SeekBy(5))
+    v.key(.Up, cmd, .VolumeBy(LOUDER))
+    v.key(.Down, cmd, .VolumeBy(0.0 - LOUDER))
+    letter(mut v, 'm', none, .Mute)
+}

@@ -185,6 +185,7 @@ priv fn Solo.obey(mut p: Solo, o: Order) needs { SoloWorld } {
             p.volume = x.to_f64()
             if p.s.pid() is .Some(_) { p.level() }
         }
+        .Cross(_) => {}
         .Eq(c) => p.eq.set_curve(c)
         .Stop => {
             p.on = false

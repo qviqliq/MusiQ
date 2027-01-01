@@ -30,6 +30,9 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.tip.shown = false
         }
     }
+    if s.mini && wants_room(m) { s.set_mini(false) }
+    // Whatever else is done, no key is waited for any more.
+    if s.hot_rec is .Some(_) && !(m is .HotRecord(_) | .HotGot(_) | .Tick | .Nothing | .Moved | .Quiet | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .RollEnd(_) | .Hush(_) | .EdgeOver(_) | .DragTo { .. } | .Resized { .. }) { s.hot_rec = .None }
     if s.asking && !(m is .Tick | .Nothing | .Moved | .Quiet | .Go(.Search) | .Query(_) | .TipOver { .. } | .TipOut(_) | .TipNow(_) | .TipCold(_) | .RollEnd(_) | .Hush(_) | .EdgeOver(_) | .DragTo { .. } | .Close) { s.asking = false }
     if m is .Slide { .. } | .LookReset { s.looks.rev += 1 }
     if m is .SoloOpen | .SoloClose | .SoloGo | .SoloText(_) | .SoloDeaf | .SoloUse(_) | .SoloRekey | .SoloRemove | .SoloWaited {
@@ -259,6 +262,12 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.tip = Tip {}
         }
         .GlassOn => s.glass = !s.glass
+        .SkinTo(i) => if i < SKINS_SHOWN {
+            // With its own colour, and without the glass that would lie over it.
+            s.skin = i
+            s.theme = 0
+            s.glass = false
+        }
         .ThemeTo(i) => if i < THEMES.len() { s.theme = i }
         .ToTray => s.to_tray = !s.to_tray
         .Autostart => s.wishes.push(.Autostart(!s.autostart))
@@ -267,6 +276,15 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
             s.look_out = !s.look_out
             s.look_due = 0
         }
+        .Mini(on) => s.set_mini(on)
+        .SleepMenu => s.sleep_menu()
+        .Cross(n) => if n != s.cross {
+            s.cross = std.num.min(n, 12)
+            s.tell_cross()
+        }
+        .HotOn => s.hot_on = !s.hot_on
+        .HotRecord(i) => s.hot_rec = if s.hot_rec == .Some(i) { .None } else { .Some(i) }
+        .HotGot(keys) => s.hot_got(keys)
         .EqOn => {
             s.eq_on = !s.eq_on
             s.tell_eq()
@@ -689,6 +707,11 @@ priv fn State.back(mut s: State, mut cmds: ui.Cmds<Msg>) {
 /// Loads what comes next, so that it can follow at once and without a gap.
 pub fn State.prepare(mut s: State) {
     if s.play.song is .None { return }
+    if s.sleep is .Song {
+        if s.ready is .Some(_) { s.orders.push(.NoNext) }
+        s.ready = .None
+        return
+    }
     s.queue.look_ahead()
     // What can't be played is passed over here already.
     while s.queue.peek(false) is .Some(e) {
@@ -774,7 +797,10 @@ pub fn State.place_told(mut s: State, n: Now, sent: u64, t: u64) {
     s.play.at_ms = n.ms + n.since(t) / 1_000_000
 }
 
-pub fn State.tell_volume(mut s: State) { s.orders.push(.Volume(if s.muted { 0.0 } else { loudness(s.volume) })) }
+pub fn State.tell_volume(mut s: State) { s.orders.push(.Volume(s.gain())) }
+/// How loud it is to play now: by the slider, and less while the sleep timer runs out.
+pub fn State.gain(s: State) -> f32 { if s.muted { 0.0 } else { loudness(s.volume) * s.sleep_gain * s.sleep_gain } }
+pub fn State.tell_cross(mut s: State) { s.orders.push(.Cross(s.cross)) }
 
 /// The window can be made 0.8 to 1.8 times as large in all its parts.
 priv fn State.zoom_to(mut s: State, x: f32) {
@@ -1098,6 +1124,7 @@ priv fn State.act(mut s: State, a: Act, mut cmds: ui.Cmds<Msg>) {
     }
     s.menu = .None
     match a {
+        .Sleep(n) => s.set_sleep(n, mut cmds)
         .Play => s.play_list(m.uri, .None, false, mut cmds)
         .PlayMixed => s.play_list(m.uri, .None, true, mut cmds)
         .PlayNext => {

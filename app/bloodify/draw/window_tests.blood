@@ -843,3 +843,156 @@ test "the keys work where the keyboard writes Russian, and with Caps Lock" {
     assert !r.s.stage
     if r.s.palette is .Some(p) { assert p.text == "м" }
 }
+
+test "the small window shows the song and its buttons, and what needs room brings the whole one back" {
+    let look = a_look()
+    defer look.close()
+    let r = Rig { w: ui.Scene.open<Msg>(256, MINI_W, MINI_H), s: pretend_state() }
+    r.s.w = MINI_W
+    r.s.h = MINI_H
+    let cmds = ui.Cmds.new<Msg>()
+    r.s.stage = true
+    on(mut r.s, .Mini(true), mut cmds)
+    assert r.s.mini && !r.s.stage && r.s.wishes == [.Mini(true)]
+    let _ = r.w.step_with(r.s, mut ui.FakeShell {}, ui.OutlineText { advance: 7.0 }, { s, mut v => draw(mut v, look, s) })
+    let was = r.s.play.on
+    r.turn(look, .Key { key: .Space, mods: ui.Mods {} })
+    assert r.s.play.on != was
+    on(mut r.s, .Next, mut cmds)
+    assert r.s.mini
+    on(mut r.s, .Go(.Settings), mut cmds)
+    assert !r.s.mini
+    assert r.s.place is .Settings
+    // Settings also look for a newer version, after that.
+    assert r.s.wishes[1] is .Mini(false)
+    // Nor does it hide that somebody has to sign in.
+    on(mut r.s, .Mini(true), mut cmds)
+    r.s.who = .Out
+    r.s.mini_turn()
+    assert !r.s.mini
+}
+
+test "the sleep timer gets quieter, stops the song and leaves the volume as it was" {
+    let s = State { volume: 1.0, today_ms: 1_000_000, play: Play { on: true } }
+    let cmds = ui.Cmds.new<Msg>()
+    on(mut s, .Act(.Sleep(15)), mut cmds)
+    assert s.sleep == .At(1_900_000) && s.sleep_left() == 15
+    s.orders = []
+    s.today_ms = 1_870_000
+    assert !s.sleep_turn() && s.orders.is_empty() && s.sleep_left() == 1
+    s.today_ms = 1_890_000
+    assert !s.sleep_turn() && s.orders.len() == 1 && s.orders[0] is .Volume(x) && (x - 0.25).abs() < 0.01
+    s.today_ms = 1_900_000
+    assert s.sleep_turn() && !s.play.on && s.sleep == .Off && s.gain() == 1.0
+    assert s.orders[1] is .Pause && s.orders[2] is .Volume(y) && y == 1.0
+    // Turned off on the way it is loud again at once.
+    on(mut s, .Act(.Sleep(15)), mut cmds)
+    s.today_ms += 15 * 60_000 - 5_000
+    let _ = s.sleep_turn()
+    assert s.gain() < 0.1
+    on(mut s, .Act(.Sleep(0)), mut cmds)
+    assert s.gain() == 1.0
+}
+
+test "after this song the next one waits, and Play begins it" {
+    let s = pretend_state()
+    let cmds = ui.Cmds.new<Msg>()
+    on(mut s, .PlayList { uri: "spotify:playlist:p0", mixed: false }, mut cmds)
+    assert s.ready is .Some(_)
+    let first = s.play.song
+    on(mut s, .Act(.Sleep(SLEEP_SONG)), mut cmds)
+    assert s.ready is .None && s.orders[s.orders.len() - 1] is .NoNext
+    s.orders = []
+    s.told(.Ended(s.playing), mut cmds)
+    assert s.sleep == .Off && !s.play.on && !s.play.loading && s.play.song != first
+    assert s.orders[0] is .Play { paused: true, .. }
+    s.orders = []
+    on(mut s, .Toggle, mut cmds)
+    assert s.play.on && s.orders.len() == 1 && s.orders[0] is .Resume
+}
+
+test "the keys for all of Windows are asked for only when they are wanted, change places and are kept" {
+    let s = State {}
+    let cmds = ui.Cmds.new<Msg>()
+    assert s.hot_wanted().is_empty()
+    on(mut s, .HotOn, mut cmds)
+    assert s.hot_wanted() == [1, 0x350, 2, 0x327, 3, 0x325, 7, 0x326, 8, 0x328]
+    assert hot_name(s.hot[1]) == "Ctrl + Alt + →" && hot_name(0x44d) == "Shift + M" && hot_name(0x174) == "Alt + F5"
+    on(mut s, .HotRecord(1), mut cmds)
+    assert s.hot_wanted().is_empty()
+    assert said(44, 802.0, s) is .HotGot(k) && k == 802
+    on(mut s, .HotGot(0x250), mut cmds)
+    assert s.hot[1] == 0x250 && s.hot_rec is .None
+    on(mut s, .HotRecord(0), mut cmds)
+    on(mut s, .HotGot(0x250), mut cmds)
+    assert s.hot[0] == 0x250 && s.hot[1] == 0x350
+    // Escape, and anything else that is done, leave them as they are.
+    on(mut s, .HotRecord(0), mut cmds)
+    on(mut s, .HotGot(0), mut cmds)
+    on(mut s, .HotRecord(0), mut cmds)
+    on(mut s, .Go(.Home), mut cmds)
+    assert s.hot_rec is .None && s.hot[0] == 0x250
+    on(mut s, .Cross(5), mut cmds)
+    assert s.orders[s.orders.len() - 1] is .Cross(5)
+    let t = State {}
+    t.restore(s.saved())
+    assert t.hot_on && t.hot == s.hot && t.cross == 5
+}
+
+/// `top` laid `a` thick over `under`, blended as light.
+priv fn laid(under: f32, top: u32, a: f32) -> f32 { under * (1.0 - a) + light_of(top) * a }
+priv fn apart(a: f32, b: f32) -> f32 { (std.f32.max(a, b) + 0.05) / (std.f32.min(a, b) + 0.05) }
+
+test "every theme of the window can be read in every colour" {
+    for i in 1..SKINS.len() { for t in 0..THEMES.len() {
+        let w = Way { still: false, k: 1.0, theme: t, skin: i }
+        let k = SKINS[i]
+        // What is written on a button, and on a lit one.
+        assert ui.tokens.contrast_ratio(w.on(), w.hue(BLOOD)) >= 4.5
+        for ground in [k.page, k.side, k.bar, k.raised] {
+            if i == PAPER && ground == k.bar { continue }
+            for c in [TEXT, DIM, FAINT, 0xd9cfd0, 0xc9bfc1, 0xffffff, BRIGHT] { assert ui.tokens.contrast_ratio(w.tone(c), ground) >= 4.5 }
+            assert ui.tokens.contrast_ratio(w.hue(BRIGHT), ground) >= 4.5 && ui.tokens.contrast_ratio(w.hue(MARK), ground) >= 3.0
+        }
+        // No colour of a theme is taken for one that stands for another.
+        for c in [k.page, k.side, k.bar, k.raised, k.tile, k.text, k.soft, k.dim, k.faint, k.off, w.on(), w.hue(BLOOD), w.hue(BRIGHT)] { assert w.tone(c) == c }
+    } }
+    // The names of the song over the columns at their highest, where these are half as thick as at the foot.
+    for i in [VINYL, POLAR, PAPER_BAR] {
+        let k = SKINS[i]
+        let a: f32 = if i == PAPER_BAR { 0.2 } else { 0.15 }
+        for c in [k.main, k.last] { assert apart(light_of(k.soft), laid(light_of(k.bar), c, a)) >= 4.5 }
+    }
+    // The lights of the polar night, where words stand; higher up there are only signs.
+    for x in 0..21u64 { for y in 1..21u64 {
+        let here = light_of(polar_rgb(x.to_f32() / 20.0, y.to_f32() / 20.0))
+        for c in [SKINS[POLAR].text, SKINS[POLAR].dim, SKINS[POLAR].faint] { assert apart(light_of(c), here) >= 4.5 }
+    } }
+}
+
+test "a theme is chosen with its own colour, stays, and is put away for glass and the visualizer" {
+    let s = State { w: 1280.0, h: 820.0, glass: true, tones: [1, 2, 3], theme: 5 }
+    let cmds = ui.Cmds.new<Msg>()
+    on(mut s, .SkinTo(VINYL), mut cmds)
+    assert s.skin == VINYL && s.theme == 0 && !s.glass
+    s.tones = []
+    assert s.edge() == 10.0 && s.way().skin == VINYL && s.type_() is .Vinyl && s.way().hue(BLOOD) == 0xf0a63a
+    on(mut s, .ThemeTo(5), mut cmds)
+    assert s.way().hue(BLOOD) == THEMES[5].main
+    s.stage = true
+    assert s.way().skin == 0 && s.way().tone(TEXT) == TEXT
+    s.stage = false
+    s.glass = true
+    s.tones = [1, 2, 3]
+    assert s.way().skin == 0 && s.edge() == 8.0 && !(s.type_() is .Vinyl)
+    on(mut s, .SkinTo(PAPER), mut cmds)
+    s.tones = []
+    assert s.edge() == 0.0 && s.way().light() && s.bar().skin == PAPER_BAR && !s.bar().light()
+    on(mut s, .SkinTo(SKINS_SHOWN), mut cmds)
+    assert s.skin == PAPER
+    for i in 0..SKINS_SHOWN { assert skin_of(SKINS[i].key) == i }
+    assert skin_of("") == 0 && skin_of("gone") == 0
+    let again = State {}
+    again.restore(s.saved())
+    assert again.skin == PAPER && !(State { skin: POLAR }.saved().skin.is_empty())
+}

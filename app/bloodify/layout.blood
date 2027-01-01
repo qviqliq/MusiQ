@@ -23,6 +23,8 @@ pub const POPULAR_H: f32 = 74.0
 pub const LINE_ROW: f32 = 60.0
 /// A command in the settings.
 pub const COMMAND_H: f32 = 38.0
+/// One of the keys for all of Windows, in the settings.
+pub const HOT_H: f32 = 46.0
 /// Above the first song in the queue's panel.
 pub const LINE_TOP: f32 = 188.0
 
@@ -94,7 +96,7 @@ pub fn State.right_alone(s: State) -> bool { s.slim() && (s.right is .Queue | .L
 pub fn State.right_w(s: State) -> f32 { if s.right_alone() { s.w - s.side_w() } else if (s.right is .None) || (s.right is .Now) && (s.play.song is .None) || s.w - s.side_w() - s.right_wide < PAGE_LEAST { 0.0 } else { s.right_wide } }
 /// The strip above the panel at the right, for the window's buttons, and how wide they are.
 pub fn State.right_top(s: State) -> f32 { if s.frame > 0 { 40.0 } else { 0.0 } }
-pub const BUTTONS_W: f32 = 120.0
+pub const BUTTONS_W: f32 = 156.0
 /// What they take of the page's strip: nothing when the panel stands there.
 pub fn State.buttons_w(s: State) -> f32 { if s.frame > 0 && s.right_w() == 0.0 { BUTTONS_W } else { 0.0 } }
 pub fn State.main_w(s: State) -> f32 { s.w - s.side_w() - s.right_w() }
@@ -229,7 +231,7 @@ pub fn State.page(s: State) -> Page {
             Page { hero: PAGE_TOP + 96.0, shelves: [size + 74.0 for _ in 0..(n + k - 1) / k] }
         }
         .Settings => {
-            let folders = s.folders.len().to_f32() * 40.0
+            let folders = s.folders.len().to_f32() * 40.0 + 138.0 + (if s.hot_on { HOT.len().to_f32() * HOT_H } else { 0.0 }) + SKIN_ROW + 1.0
             let listed = (commands(s).len() - 1).to_f32() * COMMAND_H
             // Side by side the longer of the two counts: what can be set, or the commands.
             Page { hero: if s.settings_wide() { PAGE_TOP + 88.0 + std.f32.max(1035.0 + folders, 64.0 + listed) + 32.0 } else { 1305.0 + listed + folders } }

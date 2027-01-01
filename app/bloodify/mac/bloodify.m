@@ -566,6 +566,10 @@ void bl_drag(int32_t twice) {
 }
 int32_t bl_frame(void) { return 0; }
 int32_t bl_autostart(int32_t on) { (void)on; return 0; }
+void bl_lit(int32_t on) { (void)on; }
+int32_t bl_mini(int32_t on, double w, double h) { (void)on; (void)w; (void)h; return 0; }
+int32_t bl_hotkeys(const uint32_t *all, uint64_t n) { (void)all; (void)n; return 0; }
+void bl_record(int32_t on) { (void)on; }
 void bl_zoomed(int32_t after) { (void)after; }
 int32_t bl_install(const uint8_t *s, uint64_t n) { (void)s; (void)n; return 0; }
 void bl_colours(const uint32_t *rgb, size_t n) { (void)rgb; (void)n; }

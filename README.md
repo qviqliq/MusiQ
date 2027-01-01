@@ -10,11 +10,11 @@ MusiQ plays your Spotify library and the songs on your PC, and turns into a full
 
 ## Install
 
-1. Download `MusiQ-Setup-1.2.2.exe` from [Releases](../../releases/latest) and run it.
+1. Download `MusiQ-Setup-1.3.0.exe` from [Releases](../../releases/latest) and run it.
 2. Choose the folder, and whether you want a shortcut in the Start menu, on the desktop, or both.
 3. Open MusiQ and sign in. That happens in your browser, on Spotify's own page.
 
-The installer is not signed, so Windows may show "Windows protected your PC". If you trust the download, click **More info**, then **Run anyway**. No administrator rights are needed. To check the file, compare the output of `Get-FileHash MusiQ-Setup-1.2.2.exe` with the `.sha256` file beside it.
+The installer is not signed, so Windows may show "Windows protected your PC". If you trust the download, click **More info**, then **Run anyway**. No administrator rights are needed. To check the file, compare the output of `Get-FileHash MusiQ-Setup-1.3.0.exe` with the `.sha256` file beside it.
 
 MusiQ looks for a newer version on GitHub when it starts and every 6 hours. When there is one it says so, and **Settings › Update** fetches and installs it. Nothing is installed without your click, and the looking can be turned off there. Version 1.1.0 and older have no such button: install this one over them by hand.
 
@@ -31,8 +31,11 @@ To remove MusiQ, go to **Settings › Apps › Installed apps**. The uninstaller
 
 - **Your library:** playlists and folders, Liked Songs, albums, artists and podcasts, Made for you, search from every page
 - **Playlists:** make, rename, reorder and delete them, drag and drop, undo with Ctrl+Z
-- **Playing:** a queue you can reorder, shuffle, repeat, song radio, a ten-band equalizer with presets
-- **Five visualizers**, and your own: each is one small text file. They contain fast, flashing light
+- **Playing:** a queue you can reorder, shuffle, repeat, song radio, a ten-band equalizer with presets, and songs that fade into each other by up to 12 seconds if you like (not through Spotify's own player)
+- **Eight visualizers**, and your own: each is one small text file. They contain fast, flashing light
+- **Mini player:** a small window that stays over all others, with the cover, the buttons and the song's place
+- **Sleep timer:** the music gets quiet and stops after 15 minutes to 2 hours, or at the end of the song
+- **Keys in all of Windows**, off at first: change songs and the volume from a game or any other program, with keys you choose
 - **Columns that move with the song** along the player at the bottom, in colours that change by themselves
 - **Lyrics** that follow the song, when Spotify has them; click a line to go there
 - **Songs from folders on your PC:** MP3, AAC, ALAC, FLAC, WAV, AIFF
@@ -40,6 +43,7 @@ To remove MusiQ, go to **Settings › Apps › Installed apps**. The uninstaller
 - **A look of its own**, down to the window's frame and the menu by the clock
 - **Start with Windows**, if you like, and then only as the icon by the clock
 - **Close to the tray:** choose in the settings whether the window's cross quits MusiQ or lets the music go on
+- **Four themes of the whole window**: the standard one, Vinyl (warm and serif, with round covers), Polar night (northern lights behind the panels) and Light day
 - **Eight colour themes** for the buttons, the marks, the window's edge and the tray menu
 - **English and Russian**, and an optional *Liquid glass* look: panes of dark glass over the melted cover of the song
 
@@ -74,7 +78,8 @@ MusiQ finds out as you sign in, says so, and offers another way: **Settings › 
 | Ctrl+K | every command, every playlist; the commands are in the settings too |
 | Ctrl+L or / | search |
 | Ctrl+F | find in this list |
-| V | the visualizer, and back |
+| V | the visualizer, and back; the screen stays on while it plays |
+| Ctrl+M | the mini player, and back |
 | L Q E P | lyrics, queue, equalizer, now playing |
 | S R M | shuffle, repeat, mute |
 | F11 | full screen |
@@ -92,7 +97,7 @@ You need [Blood](https://blood-lang.org) 0.0.26, LLVM's `clang` and `llvm-rc`, a
 
 ```powershell
 app\bloodify\build.ps1          # makes out\MusiQ
-app\bloodify\setup\build.ps1    # packs it into out\release\MusiQ-Setup-1.2.2.exe
+app\bloodify\setup\build.ps1    # packs it into out\release\MusiQ-Setup-1.3.0.exe
 blood test app/bloodify         # the tests
 ```
 

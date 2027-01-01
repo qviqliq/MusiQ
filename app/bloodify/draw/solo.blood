@@ -126,7 +126,7 @@ pub fn State.for_solo(mut s: State, to_solo: std.sync.Channel<ToSolo>, mut nth: 
                 let to = s.solo.on && !uri.starts_with("file:")
                 if to != s.solo.now { if to { mine.push(.Stop) } else { theirs.push(.Stop) } }
                 if to && !s.solo.now {
-                    theirs.push(.Volume(if s.muted { 0.0 } else { loudness(s.volume) }))
+                    theirs.push(.Volume(s.gain()))
                     if s.solo.settled is .Yes && s.solo.hears is .Unknown { let _ = to_solo.try_send(.Listen) }
                 }
                 s.solo.now = to
@@ -137,6 +137,8 @@ pub fn State.for_solo(mut s: State, to_solo: std.sync.Channel<ToSolo>, mut nth: 
                 s.ready = .None
                 if s.solo.now { theirs.push(.NoNext) } else { mine.push(.NoNext) }
             }
+            // Spotify's player knows no such thing.
+            .Cross(_) => mine.push(o.clone())
             .Volume(_) | .Eq(_) => {
                 theirs.push(o.clone())
                 mine.push(o.clone())
@@ -166,38 +168,38 @@ fn draw_solo(mut v: ui.View<Msg>, look: Look, s: State) {
     float(mut v, s, "solo", (s.w - w) * 0.5, (s.h - h) * 0.42, w, h) { v =>
         v.col("in", ui.Box { h: .Fill, gap: 0.0, pad: ui.Insets { left: 36.0, top: 30.0, right: 36.0, bottom: 26.0 } }) { v =>
             v.row("dots", ui.Box { h: px(6.0), gap: 6.0 }) { v =>
-                for i in 0u64..3 { v.rect("${i}", ui.Box { w: px(if i == nth { 22.0 } else { 6.0 }), h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(if i == nth { ink(s.hue(BRIGHT)) } else if i < nth { ink(s.hue(BLOOD), 0.55) } else { white(0.16) }) }) }) }
+                for i in 0u64..3 { v.rect("${i}", ui.Box { w: px(if i == nth { 22.0 } else { 6.0 }), h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(if i == nth { s.ink(s.hue(BRIGHT)) } else if i < nth { s.ink(s.hue(BLOOD), 0.55) } else { s.white(0.16) }) }) }) }
             }
             v.spacer("a", .Fill, px(22.0))
-            v.text_box("t", title, .Fill, px(44.0), v.style(type_of(32.0 * look.title, TITLES, 0xffffff)))
+            v.text_box("t", title, .Fill, px(44.0), v.style(s.type_of(32.0 * look.title, TITLES, 0xffffff)))
             v.describe_heading()
             v.spacer("b", .Fill, px(8.0))
-            v.text_box("x", text, .Fill, px(if step is .Key { 48.0 } else { 118.0 }), v.style(type_of(15.5, REGULAR, 0xc9bfc1)))
+            v.text_box("x", text, .Fill, px(if step is .Key { 48.0 } else { 118.0 }), v.style(s.type_of(15.5, REGULAR, 0xc9bfc1)))
             match step {
                 .Key => {
                     v.spacer("k0", .Fill, px(12.0))
-                    v.field("key", s.t("Your key"), s.solo.text, ui.FieldSpec { h: px(42.0), style: v.style(ui.Style { radius: 9.0, bg: .Some(white(0.08)), border_w: 0.0, color: .Some(ink(TEXT)), caret_ink: .Some(ink(s.hue(BRIGHT))), pad: in_field(14.0, 42.0, 15.5), font: ui.Font.sized(15.5, MEDIUM) }) }) { move t => .SoloText(t) }
+                    v.field("key", s.t("Your key"), s.solo.text, ui.FieldSpec { h: px(42.0), style: v.style(ui.Style { radius: 9.0, bg: .Some(s.white(0.08)), border_w: 0.0, color: .Some(s.ink(TEXT)), caret_ink: .Some(s.ink(s.hue(BRIGHT))), pad: in_field(14.0, 42.0, 15.5), font: ui.Font.sized(15.5, MEDIUM) }) }) { move t => .SoloText(t) }
                     v.on_key(.Enter, ui.Mods {}, .SoloGo)
                     v.on_key(.Escape, ui.Mods {}, .SoloClose)
                     let bad = if !s.solo.bad.is_empty() { s.sentence(s.solo.bad) } else if s.solo.state is .BadKey { s.t("Spotify doesn't accept that key. Make a new one.") } else { "" }
                     v.spacer("k1", .Fill, px(6.0))
-                    line(mut v, "bad", bad, .Fill, type_of(14.0, REGULAR, BRIGHT))
+                    line(mut v, "bad", bad, .Fill, s.type_of(14.0, REGULAR, BRIGHT))
                 }
                 .Fetch => {
                     let far = if s.solo.state is .Fetching { done, total } && total > 0 { done.to_f32() / total.to_f32() } else { 0.0 }
-                    v.stack("bar", ui.Box { h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(white(0.1)) }) }) { v =>
-                        if far > 0.0 { v.rect("on", ui.Box { w: px((w - 72.0) * far), h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(s.hue(BRIGHT))) }) }) }
+                    v.stack("bar", ui.Box { h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(s.white(0.1)) }) }) { v =>
+                        if far > 0.0 { v.rect("on", ui.Box { w: px((w - 72.0) * far), h: px(6.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(s.ink(s.hue(BRIGHT))) }) }) }
                     }
                 }
-                .Pair => line(mut v, "help", if s.solo.waited < 25 { s.t("Waiting for Spotify…") } else { s.t("Not in the list? Both must be on the same Wi-Fi. Then quit Spotify and open it again.") }, .Fill, type_of(14.0, REGULAR, DIM))
+                .Pair => line(mut v, "help", if s.solo.waited < 25 { s.t("Waiting for Spotify…") } else { s.t("Not in the list? Both must be on the same Wi-Fi. Then quit Spotify and open it again.") }, .Fill, s.type_of(14.0, REGULAR, DIM))
                 _ => {}
             }
             v.row("deeds", ui.Box { h: .Fill, gap: 16.0, align: .End }) { v =>
                 if !button.is_empty() { pill(mut v, s.way(), "go", button, "", true, .SoloGo) }
                 v.row("no", ui.Box { w: .Hug, h: px(36.0), align: .Center }) { v =>
                     match step {
-                        .Hear | .Done => words_button(mut v, "b", s.t("Not now"), type_of(14.5, MEDIUM, DIM), .SoloDeaf)
-                        _ => words_button(mut v, "b", s.t("Later"), type_of(14.5, MEDIUM, DIM), .SoloClose)
+                        .Hear | .Done => words_button(mut v, s.way(), "b", s.t("Not now"), s.type_of(14.5, MEDIUM, DIM), .SoloDeaf)
+                        _ => words_button(mut v, s.way(), "b", s.t("Later"), s.type_of(14.5, MEDIUM, DIM), .SoloClose)
                     }
                 }
             }
@@ -207,12 +209,12 @@ fn draw_solo(mut v: ui.View<Msg>, look: Look, s: State) {
 
 /// Its line in the settings.
 fn draw_solo_row(mut v: ui.View<Msg>, s: State) {
-    let quiet = type_of(14.5, MEDIUM, DIM)
+    let quiet = s.type_of(14.5, MEDIUM, DIM)
     v.row("solo", ui.Box { h: px(68.0), gap: 16.0, align: .Center }) { v =>
-        setting(mut v, "s", s.t("Spotify's player"), if !s.solo.begun { s.t("Plays through Spotify's Soloist, for accounts that can't play here") } else if !s.solo.done { s.t("Not finished yet") } else if s.solo.on { if s.solo.settled is .No { s.t("In use, without visualizers and equalizer") } else { s.t("In use") } } else { s.t("Ready. MusiQ's own player is in use") })
+        setting(mut v, s.way(), "s", s.t("Spotify's player"), if !s.solo.begun { s.t("Plays through Spotify's Soloist, for accounts that can't play here") } else if !s.solo.done { s.t("Not finished yet") } else if s.solo.on { if s.solo.settled is .No { s.t("In use, without visualizers and equalizer") } else { s.t("In use") } } else { s.t("Ready. MusiQ's own player is in use") })
         if s.solo.begun {
-            words_button(mut v, "gone", s.t("Remove"), quiet, .SoloRemove)
-            if s.solo.done { words_button(mut v, "key", s.t("New key"), quiet, .SoloRekey) }
+            words_button(mut v, s.way(), "gone", s.t("Remove"), quiet, .SoloRemove)
+            if s.solo.done { words_button(mut v, s.way(), "key", s.t("New key"), quiet, .SoloRekey) }
         }
         if !s.solo.done { pill(mut v, s.way(), "b", if s.solo.begun { s.t("Go on") } else { s.t("Set it up") }, "", false, .SoloOpen) } else { pill(mut v, s.way(), "b", if s.solo.on { s.t("Use MusiQ's") } else { s.t("Use it") }, "", false, .SoloUse(!s.solo.on)) }
     }

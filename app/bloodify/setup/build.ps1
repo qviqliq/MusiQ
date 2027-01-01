@@ -9,7 +9,7 @@ $from = "$root\out\MusiQ"
 $made = "$root\out\setup"
 $to = "$root\out\release"
 if (-not (Test-Path "$from\MusiQ.exe")) { throw 'out\MusiQ is not there: run app\bloodify\build.ps1 first' }
-if (@(Get-ChildItem "$from\shaders\*.cso").Count -ne 5) { throw 'the compiled visuals are not there' }
+if (@(Get-ChildItem "$from\shaders\*.cso").Count -ne 8) { throw 'the compiled visuals are not there' }
 New-Item -ItemType Directory -Force $made, $to | Out-Null
 Push-Location $PSScriptRoot
 try {

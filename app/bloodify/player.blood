@@ -115,6 +115,15 @@ pub linear struct Deck {
     priv piece: Vec<u8>
     priv block: Vec<f32>
     priv sent: u64
+    /// So many frames of a song's end lie under the start of the next; 0 for one right behind the other.
+    priv cross: u64
+    /// With `cross`: what of the song is read ahead of the speaker, from `tail_at` on. At the song's end it is the part that fades.
+    priv tail: Vec<f32>
+    priv tail_at: u64
+    /// The end of the song before, while it fades under this one.
+    priv old: Vec<f32>
+    priv old_at: u64
+    priv more: Vec<f32>
     /// Frames written since the last flush, and where in them the song that is heard began.
     priv written: u64
     priv began: u64
@@ -143,7 +152,7 @@ pub fn Deck.new(silent: bool) -> Deck {
     let eq = sound.Eq.new()
     eq.settle()
     Deck {
-        speaker: .None, silent, pulled: [], eq, volume: 0.35, gain: 1.0, reel: .None, want: .None, next: .None, primed: .None, parked: [], asked: [], piece: Vec.filled(16_384, 0), block: [], sent: 0,
+        speaker: .None, silent, pulled: [], eq, volume: 0.35, gain: 1.0, reel: .None, want: .None, next: .None, primed: .None, parked: [], asked: [], piece: Vec.filled(16_384, 0), block: [], sent: 0, cross: 0, tail: [], tail_at: 0, old: [], old_at: 0, more: [],
         written: 0, began: 0, base: 0, heard_ticket: 0, follows: .None, playing: false, started: false, since: 0, thin: false, turn: 1, nth: 0, done: false, tend_at: 0, tend_next_at: 0, took_ms: 0, opening: 0, speaker_ms: 0,
     }
 }
@@ -189,6 +198,10 @@ priv fn Deck.hush(mut d: Deck, ring: std.sync.Mutex<Ring>) needs { sound.Mac } {
     }
     d.block.clear()
     d.sent = 0
+    d.tail.clear()
+    d.tail_at = 0
+    d.old.clear()
+    d.old_at = 0
     d.written = 0
     d.began = 0
     d.follows = .None
@@ -343,6 +356,7 @@ priv fn Deck.obey(mut d: Deck, o: Order, ring: std.sync.Mutex<Ring>, errands: st
             if d.speaker is .Some(s) { s.volume(d.volume) }
         }
         .Eq(c) => d.eq.set_curve(c)
+        .Cross(seconds) => d.cross = seconds * 44_100
         .Stop => {
             d.playing = false
             d.hush(ring)
@@ -518,6 +532,17 @@ pub fn Deck.fill(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
         }
         d.block.clear()
         d.sent = 0
+        if d.cross > 0 || d.tail_at < d.tail.len() || d.old_at < d.old.len() {
+            match d.blend(told) {
+                .Some => {
+                    d.eq.process(mut d.block.items.slice_mut(0, d.block.len()))
+                    continue
+                }
+                .Waiting => return
+                // Nothing is left of what was read ahead: the end, or trouble, is seen to below.
+                .Over => {}
+            }
+        }
         let taken = std.mem.replace(mut d.reel, .None)
         if move taken is .Some(r) {
             d.gain = r.gain()
@@ -558,8 +583,89 @@ pub fn Deck.fill(mut d: Deck, ring: std.sync.Mutex<Ring>, errands: std.sync.Chan
     }
 }
 
-/// The reel is at its end: threads the next one behind it if it is here. Answers whether there is more to write.
-priv fn Deck.follow(mut d: Deck, move old: Reel, told: std.sync.Channel<Told>) -> bool needs { DeckWorld } {
+/// The next samples into `block` where songs fade into each other. The song is read ahead by as much as the fade is long, so
+/// its end is known in time without asking how long it is; a network too slow for that only makes the fade shorter.
+priv fn Deck.blend(mut d: Deck, told: std.sync.Channel<Told>) -> Got needs { DeckWorld } {
+    let got = d.read_ahead()
+    if got is .Over && d.tail_at < d.tail.len() && d.old_at >= d.old.len() && d.follows is .None && d.next is .Some(_) {
+        let taken = std.mem.replace(mut d.reel, .None)
+        if move taken is .Some(r) {
+            if d.thread_next(move r, told) {
+                d.old = [x for x in d.tail[d.tail_at..d.tail.len()]]
+                d.old_at = 0
+                d.tail.clear()
+                d.tail_at = 0
+                got = d.read_ahead()
+            }
+        }
+    }
+    let have = (d.tail.len() - d.tail_at) / 2
+    let fading = (d.old.len() - d.old_at) / 2
+    if have == 0 && (fading == 0 || !(got is .Over)) {
+        // After a fade nothing may sound twice.
+        if !(got is .Waiting) { d.old.clear() }
+        if !(got is .Waiting) { d.old_at = 0 }
+        return if got is .Waiting { .Waiting } else { .Over }
+    }
+    let n = std.num.min(BLEND, if have > 0 { have } else { fading })
+    if fading == 0 { for x in d.tail[d.tail_at..d.tail_at + n * 2] { d.block.push(x) } } else {
+        n = std.num.min(n, fading)
+        // Both together stay as loud as one.
+        let whole = (d.old.len() / 2).to_f32()
+        for i in 0..n {
+            let part = ((d.old_at / 2 + i).to_f32() / whole) * 1.5707963
+            let (down, up) = (part.cos(), part.sin())
+            for side in 0u64..2 {
+                let fresh = if have > 0 { d.tail[d.tail_at + i * 2 + side] } else { 0.0 }
+                d.block.push(d.old[d.old_at + i * 2 + side] * down + fresh * up)
+            }
+        }
+        d.old_at += n * 2
+        if d.old_at >= d.old.len() {
+            d.old = []
+            d.old_at = 0
+        }
+    }
+    if have > 0 { d.tail_at += n * 2 }
+    if d.tail_at >= 176_400 || d.tail_at >= d.tail.len() {
+        d.tail = [x for x in d.tail[d.tail_at..d.tail.len()]]
+        d.tail_at = 0
+    }
+    .Some
+}
+/// Frames that `blend` makes at a time.
+const BLEND: u64 = 2048
+
+/// Reads on until as much lies ahead as a fade takes, a few pieces at a time. `.Over` at the song's end, and where it broke:
+/// the same trouble comes again once the rest has been heard.
+priv fn Deck.read_ahead(mut d: Deck) -> Got needs { DeckWorld } {
+    for _ in 0u64..8 {
+        // A fade that has begun goes on to its end, even if nobody wants fades any more.
+        if d.cross == 0 && d.old_at >= d.old.len() { return if d.tail_at < d.tail.len() { .Some } else { .Over } }
+        if d.tail.len() - d.tail_at >= std.num.max(d.cross, BLEND) * 2 { return .Some }
+        let taken = std.mem.replace(mut d.reel, .None)
+        if move taken is .Some(r) {
+            d.more.clear()
+            let gain = r.gain()
+            let got: Result<Got, Broken> = try r.read(mut d.more, mut d.piece)
+            let over = r.over
+            d.put_reel(move r)
+            match got {
+                .Ok(.Some) => for x in d.more { d.tail.push(x * gain) }
+                .Ok(.Waiting) => return .Waiting
+                .Ok(.Over) => return .Over
+                // Not the end of the song: nothing fades into the next one for it.
+                .Err(_) => return if d.tail_at < d.tail.len() { .Some } else { .Over }
+            }
+            if over { return .Over }
+        } else { return .Waiting }
+    }
+    .Some
+}
+
+/// Puts the next song's reel in the place of `old` if it is here; otherwise `old` stays. What it plays begins with the next
+/// frame that is written.
+priv fn Deck.thread_next(mut d: Deck, move old: Reel, told: std.sync.Channel<Told>) -> bool needs { DeckWorld } {
     if d.follows is .None && d.next is .Some((ticket, uri)) {
         let song = d.unpark(uri)
         if uri == old.uri && song.is_empty() { song = std.mem.replace(mut old.song, []) }
@@ -568,21 +674,27 @@ priv fn Deck.follow(mut d: Deck, move old: Reel, told: std.sync.Channel<Told>) -
                 let _ = told.try_send(.Failed { ticket, why: "$e", passing: false, refused: .No })
                 .None
             } }
+            d.next = .None
             if move made is .Some(r) {
                 Reel.close(move old)
                 d.put_reel(move r)
                 d.tend_at = 0
                 d.follows = .Some((d.written, ticket))
-                d.next = .None
                 return true
             }
         }
     }
+    d.put_reel(move old)
+    false
+}
+
+/// The reel is at its end: threads the next one behind it if it is here. Answers whether there is more to write.
+priv fn Deck.follow(mut d: Deck, move old: Reel, told: std.sync.Channel<Told>) -> bool needs { DeckWorld } {
+    if d.thread_next(move old, told) { return true }
     if !d.done && d.speaker is .Some(s) {
         d.done = true
         s.finish()
     }
-    d.put_reel(move old)
     false
 }
 

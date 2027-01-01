@@ -135,13 +135,53 @@ static LRESULT where(HWND w, WPARAM a, LPARAM b) {
 }
 
 static void remember_place(void);
+
+// The small window over all others, and where the whole one was meanwhile.
+static bool g_mini;
+static WINDOWPLACEMENT g_whole;
+// New keys are being chosen: what is pressed is told, and nobody else gets it.
+static bool g_record;
+#define HOTKEY 0x600
+static bool record_key(UINT m, WPARAM a) {
+    if (m == WM_CHAR || m == WM_SYSCHAR || m == WM_DEADCHAR || m == WM_SYSDEADCHAR) return true;
+    if (m != WM_KEYDOWN && m != WM_SYSKEYDOWN) return false;
+    UINT keys = (UINT)a & 255, with = 0;
+    if (a == VK_ESCAPE) { say(44, 0); return true; }
+    if (a == VK_CONTROL || a == VK_MENU || a == VK_SHIFT || a == VK_LWIN || a == VK_RWIN || a == VK_PROCESSKEY) return true;
+    if (GetKeyState(VK_MENU) < 0) with |= MOD_ALT;
+    if (GetKeyState(VK_CONTROL) < 0) with |= MOD_CONTROL;
+    if (GetKeyState(VK_SHIFT) < 0) with |= MOD_SHIFT;
+    if (GetKeyState(VK_LWIN) < 0 || GetKeyState(VK_RWIN) < 0) with |= MOD_WIN;
+    // A letter alone would be gone from every program.
+    if (with & (MOD_ALT | MOD_CONTROL | MOD_WIN) || (a >= VK_F1 && a <= VK_F24)) say(44, keys | with << 8);
+    return true;
+}
 static LRESULT CALLBACK ours(HWND w, UINT m, WPARAM a, LPARAM b, UINT_PTR id, DWORD_PTR more) {
     (void)id; (void)more;
+    if (g_record && record_key(m, a)) return 0;
     switch (m) {
+    case WM_HOTKEY:
+        if (a < HOTKEY || a >= HOTKEY + 64) break;
+        say((int32_t)(a - HOTKEY), 0);
+        return 0;
+    case WM_GETMINMAXINFO: {
+        if (!g_mini) break;
+        LRESULT e = DefSubclassProc(w, m, a, b);
+        ((MINMAXINFO *)b)->ptMinTrackSize = (POINT){ 100, 60 };
+        return e;
+    }
+    case WM_SYSCOMMAND:
+        if (g_mini && (a & 0xfff0) == SC_MAXIMIZE) return 0;
+        break;
     case WM_NCCALCSIZE:
         if (a && !fills_screen(w)) return no_title(w, a, b);
         break;
     case WM_NCHITTEST:
+        // The small window has one size: no edge of it can be pulled.
+        if (g_mini) {
+            LRESULT at = DefSubclassProc(w, m, a, b);
+            return at >= HTLEFT && at <= HTBOTTOMRIGHT ? HTBORDER : where(w, a, b) == HTNOWHERE ? HTNOWHERE : HTCLIENT;
+        }
         if (!fills_screen(w)) return where(w, a, b);
         break;
     case WM_XBUTTONDOWN: // the two buttons on the side of a mouse: back and forward
@@ -194,30 +234,42 @@ static LRESULT CALLBACK ours(HWND w, UINT m, WPARAM a, LPARAM b, UINT_PTR id, DW
     return DefSubclassProc(w, m, a, b);
 }
 
-// %LOCALAPPDATA%\MusiQ\window: where the window was.
-static bool place_file(wchar_t *out, size_t room) {
+// %LOCALAPPDATA%\MusiQ\window: where the window was; \mini: the same for the small one.
+static bool place_file(const wchar_t *name, wchar_t *out, size_t room) {
     PWSTR base = NULL;
     if (FAILED(SHGetKnownFolderPath(&FOLDERID_LocalAppData, 0, NULL, &base))) return false;
-    swprintf(out, room, L"%ls\\MusiQ\\window", base);
+    swprintf(out, room, L"%ls\\MusiQ\\%ls", base, name);
     CoTaskMemFree(base);
     return true;
 }
-static void remember_place(void) {
+static void write_place(const wchar_t *name, const void *p, DWORD n) {
     wchar_t path[MAX_PATH + 32];
-    WINDOWPLACEMENT p = { .length = sizeof p };
-    // Not the whole screen: that is no place to come back to.
-    if (!g_window || fills_screen(g_window) || !GetWindowPlacement(g_window, &p) || !place_file(path, MAX_PATH + 32)) return;
+    if (!place_file(name, path, MAX_PATH + 32)) return;
     HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
     if (f == INVALID_HANDLE_VALUE) return;
-    DWORD n;
-    WriteFile(f, &p, sizeof p, &n, NULL);
+    WriteFile(f, p, n, &n, NULL);
     CloseHandle(f);
+}
+static void remember_mini(void) {
+    RECT r;
+    if (!IsIconic(g_window) && GetWindowRect(g_window, &r)) write_place(L"mini", &r, sizeof r);
+}
+static void remember_place(void) {
+    WINDOWPLACEMENT p = { .length = sizeof p };
+    if (g_window && g_mini) {
+        remember_mini();
+        write_place(L"window", &g_whole, sizeof g_whole);
+        return;
+    }
+    // Not the whole screen: that is no place to come back to.
+    if (!g_window || fills_screen(g_window) || !GetWindowPlacement(g_window, &p)) return;
+    write_place(L"window", &p, sizeof p);
 }
 static void go_to_place(void) {
     wchar_t path[MAX_PATH + 32];
     WINDOWPLACEMENT p;
     DWORD n = 0;
-    if (!place_file(path, MAX_PATH + 32)) return;
+    if (!place_file(L"window", path, MAX_PATH + 32)) return;
     HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     if (f == INVALID_HANDLE_VALUE) return;
     BOOL ok = ReadFile(f, &p, sizeof p, &n, NULL);
@@ -227,6 +279,70 @@ static void go_to_place(void) {
     if (p.showCmd != SW_SHOWMAXIMIZED) p.showCmd = SW_SHOWNORMAL;
     SetWindowPlacement(g_window, &p);
 }
+
+// In the lower right corner of the screen that the window is on, or where the person has put it the last time.
+static POINT mini_place(int w, int h) {
+    wchar_t path[MAX_PATH + 32];
+    RECT r;
+    DWORD n = 0;
+    HANDLE f = place_file(L"mini", path, MAX_PATH + 32) ? CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL) : INVALID_HANDLE_VALUE;
+    if (f != INVALID_HANDLE_VALUE) {
+        BOOL ok = ReadFile(f, &r, sizeof r, &n, NULL);
+        CloseHandle(f);
+        RECT now = { r.left, r.top, r.left + w, r.top + h };
+        if (ok && n == sizeof r && MonitorFromRect(&now, MONITOR_DEFAULTTONULL)) return (POINT){ r.left, r.top };
+    }
+    MONITORINFO m = { .cbSize = sizeof m };
+    GetMonitorInfoW(MonitorFromWindow(g_window, MONITOR_DEFAULTTONEAREST), &m);
+    int off = MulDiv(16, (int)GetDpiForWindow(g_window), 96);
+    return (POINT){ m.rcWork.right - w - off, m.rcWork.bottom - h - off };
+}
+int32_t bl_mini(int32_t on, double w, double h) {
+    if (!g_window || !on == !g_mini) return g_mini;
+    if (on) {
+        if (fills_screen(g_window)) blood_ui_toggle_fullscreen(atomic_load(&g_host));
+        g_whole = (WINDOWPLACEMENT){ .length = sizeof g_whole };
+        if (fills_screen(g_window) || !GetWindowPlacement(g_window, &g_whole)) return 0;
+        if (IsIconic(g_window) || IsZoomed(g_window)) ShowWindow(g_window, SW_SHOWNOACTIVATE);
+        g_mini = true;
+        // Without this Windows lays it along an edge of the screen when it is moved there.
+        SetWindowLongW(g_window, GWL_STYLE, GetWindowLongW(g_window, GWL_STYLE) & ~WS_MAXIMIZEBOX);
+        RECT out, in;
+        GetWindowRect(g_window, &out);
+        GetClientRect(g_window, &in);
+        double k = GetDpiForWindow(g_window) / 96.0;
+        int wide = (int)(w * k + 0.5) + (out.right - out.left - in.right), high = (int)(h * k + 0.5) + (out.bottom - out.top - in.bottom);
+        POINT at = mini_place(wide, high);
+        SetWindowPos(g_window, HWND_TOPMOST, at.x, at.y, wide, high, SWP_FRAMECHANGED);
+    } else {
+        remember_mini();
+        g_mini = false;
+        SetWindowLongW(g_window, GWL_STYLE, GetWindowLongW(g_window, GWL_STYLE) | WS_MAXIMIZEBOX);
+        SetWindowPos(g_window, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED);
+        if (g_whole.showCmd == SW_SHOWMINIMIZED) g_whole.showCmd = SW_SHOWNORMAL;
+        // Hidden beside the clock it stays so until somebody opens it.
+        if (!IsWindowVisible(g_window)) g_whole.showCmd = SW_HIDE;
+        SetWindowPlacement(g_window, &g_whole);
+    }
+    return g_mini;
+}
+
+int32_t bl_hotkeys(const uint32_t *all, uint64_t n) {
+    static int have[16];
+    static int count;
+    int32_t bad = 0;
+    while (count) UnregisterHotKey(g_window, have[--count]);
+    for (uint64_t i = 0; i + 1 < n && count < 16; i += 2) {
+        int id = HOTKEY + (int)(all[i] & 63);
+        // Held down, only the volume goes on.
+        UINT once = all[i] == 7 || all[i] == 8 ? 0 : MOD_NOREPEAT;
+        if (g_window && RegisterHotKey(g_window, id, (all[i + 1] >> 8 & 15) | once, all[i + 1] & 255)) have[count++] = id;
+        else bad |= 1 << (i / 2);
+    }
+    return bad;
+}
+void bl_record(int32_t on) { g_record = on; }
+void bl_lit(int32_t on) { SetThreadExecutionState(ES_CONTINUOUS | (on ? ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED : 0)); }
 
 static BOOL CALLBACK find(HWND w, LPARAM out) {
     if (!IsWindowVisible(w) || GetWindow(w, GW_OWNER)) return TRUE;
@@ -348,7 +464,7 @@ void bl_zoomed(int32_t after) {
 void bl_lights(int32_t on) { (void)on; }
 void bl_drag(int32_t twice) {
     if (!g_window) return;
-    if (twice) { PostMessageW(g_window, WM_SYSCOMMAND, IsZoomed(g_window) ? SC_RESTORE : SC_MAXIMIZE, 0); return; }
+    if (twice && !g_mini) { PostMessageW(g_window, WM_SYSCOMMAND, IsZoomed(g_window) ? SC_RESTORE : SC_MAXIMIZE, 0); return; }
     if (!(GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000)) return;
     ReleaseCapture();
     PostMessageW(g_window, WM_SYSCOMMAND, SC_MOVE | HTCAPTION, 0);

@@ -1,0 +1,260 @@
+/// The themes of the whole window: its ground, its panels, its words and its forms. The first is MusiQ as it always was. What
+/// `draw` says with the colours of `kit.blood` goes through `Way.ink`, `Way.white` and `Way.hue`, which answer with what
+/// stands in their place in the theme. Glass and the visualizer are always as in the first one.
+namespace bloodify
+
+pub struct Skin {
+    /// How it is kept on the disk, and what it is called in English.
+    pub key: str
+    /// Behind the panels, the page, the sidebar and the panel at the right, the player, and what floats over them.
+    ground: u32 = BACK
+    page: u32 = BACK
+    side: u32 = 0x070505
+    bar: u32 = 0x0e0a0b
+    raised: u32 = 0x181213
+    /// Where a picture is missing.
+    tile: u32 = 0x1d1617
+    text: u32 = TEXT
+    soft: u32 = 0xd9cfd0
+    dim: u32 = DIM
+    faint: u32 = FAINT
+    /// Signs that do nothing now.
+    off: u32 = 0x4a4143
+    trouble: u32 = BRIGHT
+    /// Its own colour, the same for words, what is written on it, and where the columns at the foot end.
+    main: u32 = BLOOD
+    bright: u32 = BRIGHT
+    on: u32 = 0xffffff
+    last: u32 = BRIGHT
+    /// What is laid thinly over a panel to lift it, and how much more of it than in the first theme.
+    veil: u32 = 0xffffff
+    lift: f32 = 1.0
+    /// How much of a cover's light falls on the page.
+    glow: f32 = 1.0
+    shade: f32 = 1.0
+    /// Between panels that float, and how round they are; 0 where they stand side by side.
+    edge: f32 = 0.0
+    round: f32 = 0.0
+    /// How much rounder than in the first theme pictures and rows are.
+    curve: f32 = 1.0
+}
+
+const VINYL: u64 = 1
+const POLAR: u64 = 2
+const PAPER: u64 = 3
+/// The player in the light theme. Nobody chooses it.
+const PAPER_BAR: u64 = 4
+
+/// How many of `SKINS` can be chosen.
+pub const SKINS_SHOWN: u64 = 4
+pub const SKINS: [Skin; 5] = [
+    Skin { key: "Standard" }
+    Skin {
+        key: "Vinyl", ground: 0x120e0c, page: 0x201a16, side: 0x201a17, bar: 0x2a221c, raised: 0x2c241e, tile: 0x332920
+        text: 0xf6ead8, soft: 0xe4d6c0, dim: 0xb9a78f, faint: 0xa5937d, off: 0x5c4f43, trouble: 0xff8a73
+        main: 0xf0a63a, bright: 0xf5b452, on: 0x221505, last: 0xd9662b, veil: 0xffe9cc, lift: 1.7, edge: 10.0, round: 16.0, curve: 1.35
+    }
+    Skin {
+        key: "Polar night", ground: 0x07111f, page: 0x07111e, side: 0x141e2d, bar: 0x14263a, raised: 0x13233a, tile: 0x1c2c42
+        text: 0xeef7ff, soft: 0xd3e2ee, dim: 0xa9bed0, faint: 0xa0b4c6, off: 0x43566b, trouble: 0xff8d9b
+        main: 0x5ff0c0, bright: 0x84f5d0, on: 0x03241c, last: 0x6c8cff, veil: 0xfafdff, lift: 1.7, edge: 10.0, round: 22.0, curve: 2.0
+    }
+    Skin {
+        key: "Light day", ground: 0xe6e9ee, page: 0xfffffd, side: 0xf3f5f8, bar: 0x14171c, raised: 0xfffffc, tile: 0xdfe3e9
+        text: 0x14171c, soft: 0x3d444e, dim: 0x525a66, faint: 0x5f6874, off: 0xb4bbc6, trouble: 0xc9152c
+        main: 0xe5233b, bright: 0xc9152c, on: 0xfffffe, last: 0xff9a5a, veil: 0x14171d, lift: 1.25, glow: 0.2, shade: 0.45, curve: 0.75
+    }
+    Skin {
+        key: "", ground: 0x14171c, page: 0x14171c, side: 0x14171c, bar: 0x14171c, raised: 0x1d2128, tile: 0x2a2f38
+        text: 0xfffffe, soft: 0xdde1e8, dim: 0xaab2bf, faint: 0x929ba8, off: 0x4a515c, trouble: 0xff6b7d
+        main: 0xe5233b, bright: 0xff4d62, on: 0xfffffe, last: 0xff9a5a, lift: 1.5, curve: 0.75
+    }
+]
+pub fn skin_of(key: str) -> u64 { if key.is_empty() { 0 } else { SKINS.find_index({ x => x.key == key }) ?? 0 } }
+
+/// The theme the window is in now: on glass and in the visualizer the first.
+fn State.skin_now(s: State) -> u64 { if s.stage || s.is_glass() { 0 } else { s.skin } }
+/// The way of the player, which is dark in the light theme too.
+fn State.bar(s: State) -> Way {
+    let w = s.way()
+    if w.skin == PAPER { Way { skin: PAPER_BAR, ..w } } else { w }
+}
+/// Whether panels float, as glass does, with the ground between them.
+pub fn State.floats(s: State) -> bool { s.edge() > 0.0 }
+
+/// What one of `kit.blood`'s plain colours is in the theme.
+fn Way.tone(w: Way, rgb: u32) -> u32 {
+    if w.skin == 0 { return rgb }
+    let k = SKINS[w.skin]
+    match rgb {
+        TEXT | 0xffffff => k.text
+        DIM | 0xb9adaf => k.dim
+        0xd9cfd0 | 0xc9bfc1 | 0xd3c9cb | 0xd8cfd0 => k.soft
+        FAINT => k.faint
+        0x4a4143 => k.off
+        BACK => k.page
+        0x070505 | 0x0e0a0b => k.side
+        0x181213 | 0x2b2224 => k.raised
+        0x120d0e | 0x1d1617 | 0x211a1b => k.tile
+        BRIGHT => k.trouble
+        _ => rgb
+    }
+}
+fn Way.ink(w: Way, rgb: u32, a: f32 = 1.0) -> ui.Color { ink(w.tone(rgb), a) }
+fn Way.type_of(w: Way, size: f32, face: u8, rgb: u32) -> ui.Style { type_of(size, face, w.tone(rgb)) }
+/// A thin layer that lifts what it lies on: white, and nearly black on a light page.
+fn Way.white(w: Way, a: f32) -> ui.Color {
+    if w.skin == 0 { return white(a) }
+    let k = SKINS[w.skin]
+    if w.light() { ink(k.veil, std.f32.min(a * k.lift, 0.92)) } else { ink(k.veil, std.f32.min(a * a * k.lift, 0.95)) }
+}
+fn State.ink(s: State, rgb: u32, a: f32 = 1.0) -> ui.Color { s.way().ink(rgb, a) }
+fn State.type_of(s: State, size: f32, face: u8, rgb: u32) -> ui.Style { s.way().type_of(size, face, rgb) }
+fn State.white(s: State, a: f32) -> ui.Color { s.way().white(a) }
+
+fn Way.light(w: Way) -> bool { w.skin == PAPER }
+/// Whether buttons have corners.
+fn Way.square(w: Way) -> bool { w.skin == PAPER || w.skin == PAPER_BAR }
+/// Whether the theme's own colour is on, not one of the others.
+fn Way.own(w: Way) -> bool { w.skin > 0 && w.theme == 0 }
+/// What is written on what is filled with the theme's colour.
+fn Way.on(w: Way) -> u32 { if w.skin == 0 { 0xffffff } else if w.own() { SKINS[w.skin].on } else { 0xfffffe } }
+/// The ground of what is chosen in a list.
+fn Way.chosen(w: Way, a: f32) -> ui.Color { if w.skin < POLAR { w.white(a) } else { ink(w.hue(BLOOD), a * (if w.light() { 1.2 } else { 0.36 })) } }
+/// How round something is that is `r` round in the first theme.
+fn Way.curve(w: Way, r: f32) -> f32 { r * SKINS[w.skin].curve }
+fn Way.shade(w: Way, a: f32) -> f32 { a * SKINS[w.skin].shade }
+/// A button's form: a capsule, or a block with corners.
+fn Way.capsule(w: Way, st: ui.Style) -> ui.Style { if w.square() { ui.Style { radius: 9.0, ..st } } else { ui.Style { corners: .Capsule, ..st } } }
+/// The same for a round one, `size` wide.
+fn Way.disc(w: Way, size: f32, st: ui.Style) -> ui.Style { if w.square() { ui.Style { radius: size * 0.27, ..st } } else { ui.Style { corners: .Circle, ..st } } }
+/// Quiet words over the columns, whose colours are brighter in the themes than in the first one.
+fn Way.quiet(w: Way) -> u32 { if w.skin > 0 { SKINS[w.skin].soft } else { DIM } }
+/// The face of the headings on a page.
+fn Way.heads(w: Way) -> u8 { if w.skin == VINYL { TITLES } else { HALF } }
+
+/// The theme's colours for what is written for blood.
+fn Way.skin_hue(w: Way, rgb: u32) -> u32 {
+    let k = SKINS[w.skin]
+    let t = THEMES[std.num.min(w.theme, THEMES.len() - 1)]
+    let main = if w.own() { k.main } else { t.main }
+    let bright = if w.own() { k.bright } else if w.light() { mixed_rgb(t.main, 0x000000, 0.12) } else { lifted(t.bright, 0.32) }
+    match rgb {
+        BLOOD => main
+        BRIGHT => bright
+        MARK => if w.light() { main } else { bright }
+        // The light of a page that has no cover.
+        0x4a0d18 | 0x8a0a1e if w.light() => main
+        0x3a0711 if w.light() => mixed_rgb(main, 0xfffffd, 0.86)
+        0x1a1012 => if w.light() { 0xcdd4de } else { k.page }
+        _ => { let plain = w.tone(rgb); if plain == rgb { turned(rgb, main) } else { plain } }
+    }
+}
+fn mixed_rgb(a: u32, b: u32, t: f32) -> u32 {
+    let out: u32 = 0
+    for at in [16u32, 8, 0] { out = out * 256 + to8(std.f32.lerp(part(a, at), part(b, at), t)) }
+    out
+}
+
+/// The ground of the polar night at a place, both 0 to 1 over the window: dark, with a green light at the upper right and a
+/// violet one at the lower left.
+fn polar_rgb(x: f32, y: f32) -> u32 {
+    let out = SKINS[POLAR].ground
+    for (px_, py, rx, ry, rgb) in [(0.80f32, -0.08f32, 0.46f32, 0.52f32, 0x0f6a66u32), (0.10, 1.04, 0.50, 0.58, 0x3b2c86)] {
+        let (dx, dy) = ((x - px_) / rx, (y - py) / ry)
+        let far = 1.0 - std.f32.sqrt(dx * dx + dy * dy)
+        if far > 0.0 { out = mixed_rgb(out, rgb, far * (2.0 - far) * 0.68) }
+    }
+    out
+}
+/// A picture of it, `MELT` by `MELT` pixels, and the name it is asked for by.
+const POLAR_LIGHT: str = "polar"
+fn polar_light() -> Vec<u8> {
+    let side = MELT.to_u64()
+    let out: Vec<u8> = Vec.with_capacity(side * side * 4)
+    for y in 0..side { for x in 0..side {
+        let c = polar_rgb(x.to_f32() / (side - 1).to_f32(), y.to_f32() / (side - 1).to_f32())
+        for at in [16u32, 8, 0] { out.push(((c >> at) & 255).to_u8()) }
+        out.push(255)
+    } }
+    out
+}
+/// What has the name `of` without a cover: the polar light, or that of a colour, "#e0122f".
+pub fn melted_plain(of: str) -> Option<Vec<u8>> { if of == POLAR_LIGHT { .Some(polar_light()) } else if of.starts_with("#") { .Some(melt(few_of(rgb_of(of)))) } else { .None } }
+
+/// The colour of the page at a place of the window, as one that nothing shows through.
+fn State.under(s: State, x: f32, y: f32) -> ui.Color {
+    if s.is_glass() { s.light_in(x, y) } else if s.skin_now() == POLAR { ink(polar_rgb(x / std.f32.max(s.w, 1.0), y / std.f32.max(s.h, 1.0))) } else { s.ink(BACK) }
+}
+/// A strip of the page's ground, for what rolls under it to go behind. In pieces, as the light is not the same along it.
+fn draw_strip(mut v: ui.View<Msg>, s: State, y: f32, h: f32, shown: f32) {
+    let x = s.side_w() + s.edge()
+    let w = (s.main_w() - s.edge() - s.edge_right()) / 12.0
+    v.row("strip", ui.Box { h: px(h), style: v.style(ui.Style { opacity: shown }) }) { v =>
+        v.decorative()
+        for i in 0..12u64 { v.row_ix(i, ui.Box { w: px(w), h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: s.under(x + w * i.to_f32(), y), to: s.under(x + w * (i + 1).to_f32(), y) }) }) }) { _v => {} } }
+    }
+}
+
+/// Behind the whole window where panels float: the ground, and a panel under each part.
+fn draw_floor(mut v: ui.View<Msg>, look: Look, s: State) {
+    let k = SKINS[s.skin_now()]
+    let polar = s.skin_now() == POLAR
+    v.stack("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(k.ground)) }) }) { v =>
+        v.decorative()
+        if polar {
+            let light = look.covers.sign("$MELTED$POLAR_LIGHT", MELT)
+            if !light.is_none() { v.image("light", ui.Size { w: s.w, h: s.h }, light) }
+        }
+        let panes = s.panes()
+        for i in 0..4u64 {
+            let (x, y, w, h) = panes[i]
+            if w <= 0.0 || polar && i == 1 { continue }
+            let bg = if i == 3 { ink(k.bar, if polar { 0.86 } else { 1.0 }) } else if polar { white(0.095) } else { ink(k.page) }
+            v.col_ix(i, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { v =>
+                v.rect("pane", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radii: .Some(s.rounds()[i]), squircle: true, bg: .Some(bg) }) })
+            }
+        }
+    }
+}
+
+/// The themes to choose from: a small window in the colours of each, over its name.
+fn draw_skins(mut v: ui.View<Msg>, s: State) {
+    v.row("skins", ui.Box { h: px(SKINS_H), gap: 12.0 }) { v => for i in 0..SKINS_SHOWN { v.col_ix(i, ui.Box { w: .Fill, h: .Fill }) { v => draw_skin(mut v, s, i) } } }
+}
+pub const SKINS_H: f32 = 108.0
+/// Its row in Settings, with the words above.
+pub const SKIN_ROW: f32 = 68.0 + SKINS_H + 14.0
+
+fn draw_skin(mut v: ui.View<Msg>, s: State, i: u64) {
+    let k = SKINS[i]
+    let bar = if i == PAPER { SKINS[PAPER_BAR] } else { k }
+    let on = s.skin == i && !s.glass
+    let way = s.way()
+    v.stack("b", ui.Box { h: px(78.0) }) { v =>
+        unseen(mut v, "b", s.t(k.key), ui.Style { radius: 12.0, bg: .Some(if on { way.ink(way.hue(MARK)) } else { way.white(0.12) }), hover_bg: .Some(if on { way.ink(way.hue(MARK)) } else { way.white(0.30) }) }, .SkinTo(i))
+        v.describe_radio(on)
+        v.col("in", ui.Box { h: .Fill, pad: ui.Insets.all(if on { 2.5 } else { 1.5 }) }) { v =>
+            v.decorative()
+            let gap_: f32 = if k.edge > 0.0 { 3.0 } else { 0.0 }
+            let r: f32 = if k.edge > 0.0 { 4.0 } else { 0.0 }
+            let ground = if i == POLAR { ui.Gradient { from: ink(0x0d4a4c), to: ink(0x1d1b4b), vertical: true } } else { ui.Gradient { from: ink(k.ground), to: ink(k.ground), vertical: true } }
+            v.col("w", ui.Box { h: .Fill, gap: gap_, style: v.style(ui.Style { radius: 10.0, clip_children: true, gradient: .Some(ground) }) }) { v =>
+                v.row("up", ui.Box { h: .Fill, gap: gap_ }) { v =>
+                    v.col("side", ui.Box { w: px(30.0), h: .Fill, gap: 5.0, pad: ui.Insets.all(7.0), style: v.style(ui.Style { radius: r, bg: .Some(ink(if i == 0 { 0x1c1517 } else { k.side })) }) }) { v =>
+                        for j in 0..3u64 { v.row_ix(j, ui.Box { h: px(5.0), style: v.style(ui.Style { radius: 2.5, bg: .Some(ink(if j == 0 { k.main } else { k.dim }, if j == 0 { 1.0 } else { 0.5 })) }) }) { _v => {} } }
+                    }
+                    v.col("page", ui.Box { w: .Fill, h: .Fill, gap: 6.0, pad: ui.Insets.all(8.0), style: v.style(ui.Style { radius: r, bg: .Some(if i == POLAR { ui.Color.clear() } else { ink(k.page) }) }) }) { v =>
+                        v.rect("t", ui.Box { w: px(34.0), h: px(6.0), style: v.style(ui.Style { radius: 3.0, bg: .Some(ink(k.text)) }) })
+                        v.row("c", ui.Box { h: px(20.0), gap: 5.0 }) { v => for j in 0..3u64 { v.row_ix(j, ui.Box { w: px(20.0), h: px(20.0), style: v.style(ui.Style { radius: if i == VINYL { 10.0 } else if i == POLAR { 6.0 } else { 2.5 }, bg: .Some(ink([k.main, k.last, k.dim][j], if j == 2 { 0.6 } else { 1.0 })) }) }) { _v => {} } } }
+                    }
+                }
+                v.row("bar", ui.Box { h: px(15.0), align: .Center, justify: .Center, style: v.style(ui.Style { radius: r, bg: .Some(ink(if i == 0 { 0x241a1c } else { bar.bar })) }) }) { v =>
+                    v.rect("p", ui.Box { w: px(9.0), h: px(9.0), style: v.style(ui.Style { radius: if i == PAPER { 2.5 } else { 4.5 }, bg: .Some(ink(if i == 0 { TEXT } else { k.main })) }) })
+                }
+            }
+        }
+    }
+    gap(mut v, "g", 8.0)
+    v.text_box("n", s.t(k.key), .Fill, px(20.0), v.style(ui.Style { text_align: .Some(.Center), ..way.type_of(14.0, if on { HALF } else { REGULAR }, if on { TEXT } else { DIM }) }))
+}

@@ -173,3 +173,72 @@ test "a file plays although a song of Spotify's was still being opened" {
         b.end()
     }
 }
+
+test "with a fade the end of one song lies under the start of the next, and the place goes over with it" {
+    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+        counting("x.wav", 132_300, 0, 100)?
+        counting("y.wav", 132_300, 0, 200)?
+        let b = bench()
+        b.say(.Volume(1.0))
+        b.say(.Cross(1))
+        b.say(.Play { ticket: 1, uri: "file:$T/x.wav", from_ms: 0, paused: false })
+        b.say(.Ready { ticket: 2, uri: "file:$T/y.wav" })
+        b.run(1_900)
+        assert b.now.ticket == 1
+        b.run(400)
+        // Two seconds of the first have gone, the last one is under the second song.
+        assert b.now.ticket == 2 && b.now.ms < 400
+        b.run(3_200)
+        let tales = b.tales()
+        assert tales == [.Started { ticket: 1, ms: b.deck.took_ms }, .Followed(2), .Ended(2)]
+        let first: u64 = 0
+        while right(b, first) == 0 { first += 1 }
+        let last = b.heard.len() / 2 - 1
+        while right(b, last) == 0 { last -= 1 }
+        // Where the second one begins: a block later than asked for at the most. Up to there the first is untouched.
+        // The first 10 ms come out of silence, so the song's own count tells where it began.
+        first = first + 1_000 - (left(b, first + 1_000) - 1).to_u64()
+        let seam = first + 88_200
+        while right(b, seam) == 100 { seam += 1 }
+        let late = seam - first - 88_200
+        assert late <= BLEND + 64 && left(b, seam - 65) == ((seam - 65 - first) % 16_000).to_i64() + 1
+        // Nothing is lost but what both share; the speaker itself takes 10 ms to fall silent.
+        let whole = last + 1 - first
+        assert whole >= 220_500 && whole <= 220_500 + BLEND + 441
+        // In the middle both are heard, as loud as one; after it only the second, and at its right place.
+        assert (right(b, seam + 21_000) - 212).abs() <= 3
+        assert right(b, seam + 44_100) == 200
+        let place = last - (seam + 50_000)
+        assert place > 70_000 && right(b, seam + 50_000) == 200
+        for i in 1u64..20_000 {
+            let step = left(b, seam + 50_000 + i) - left(b, seam + 50_000 + i - 1)
+            assert step == 1 || step < -15_000
+        }
+        b.end()
+    }
+}
+
+test "a seek, a stop of the fading and a song without a next one leave nothing behind" {
+    provide { std.sys.Host, sound.Mac, librespot.MacCalls, librespot.Web.Mac, librespot.Disk.None, librespot.Journal.Quiet } {
+        counting("x1.wav", 132_300, 0, 100)?
+        let b = bench()
+        b.say(.Volume(1.0))
+        b.say(.Cross(2))
+        b.say(.Play { ticket: 1, uri: "file:$T/x1.wav", from_ms: 0, paused: false })
+        b.run(1_500)
+        // All of the song is read by now: it goes back, and is heard from there to its end.
+        b.say(.Seek(1_000))
+        b.heard = []
+        b.run(1_000)
+        assert b.now.ms >= 1_900 && b.now.ms <= 2_050
+        b.say(.Cross(0))
+        b.run(1_200)
+        let tales = b.tales()
+        assert tales[tales.len() - 1] == .Ended(1) && !tales.any({ x => x is .Followed(_) | .Failed { .. } })
+        let n: u64 = 0
+        for i in 0..b.heard.len() / 2 { if right(b, i) != 0 { n += 1 } }
+        // What sounded before the seek fades out, and so does the end.
+        assert n >= 88_200 && n <= 88_200 + 2 * 441
+        b.end()
+    }
+}

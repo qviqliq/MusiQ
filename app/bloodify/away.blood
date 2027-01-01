@@ -1,0 +1,150 @@
+/// For who doesn't look at the window: the small one over all others, keys that work in all of Windows, and the sleep timer.
+namespace bloodify
+
+/// The small window, in points.
+pub const MINI_W: f32 = 360.0
+pub const MINI_H: f32 = 128.0
+
+pub fn State.set_mini(mut s: State, on: bool) {
+    if s.mini == on { return }
+    s.close_all()
+    s.stage = false
+    s.tip = Tip {}
+    s.mini = on
+    s.wishes.push(.Mini(on))
+}
+
+/// Whether `m` opens something that the small window has no room for.
+pub fn wants_room(m: Msg) -> bool { m is .Go(_) | .Back | .Ahead | .Palette | .Stage(_) | .Show(_) | .Equalizer | .NewList | .AddFolder | .AllKeys | .SleepMenu | .SoloOpen }
+
+/// Nor is there room for what stands in the music's way.
+pub fn State.mini_turn(mut s: State) { if s.mini && ((s.who is .Out | .Waiting) || s.halt is .Some(_) || s.solo.open) { s.set_mini(false) } }
+
+// The sleep timer
+
+@derive(Copy, Eq)
+pub enum Sleep {
+    Off
+    /// At this moment, as `State.today_ms` counts.
+    At(i64)
+    /// When the song that plays is over.
+    Song
+}
+pub const SLEEP_SONG: u64 = 1000
+/// So long it gets quieter before it stops.
+const SLEEP_FADE_MS: i64 = 20_000
+
+pub fn State.set_sleep(mut s: State, n: u64, mut cmds: ui.Cmds<Msg>) {
+    let was = s.sleep
+    s.sleep = if n == 0 { .Off } else if n == SLEEP_SONG { .Song } else { .At(s.today_ms + n.to_i64() * 60_000) }
+    s.sleep_loud()
+    // At the song's end nothing may follow.
+    if (was is .Song) != (s.sleep is .Song) { s.prepare() }
+    s.say(if n == 0 { "The sleep timer is off" } else if n == SLEEP_SONG { "The music stops after this song" } else { s.with("The music stops in {} min", "$n") }, .Plain, mut cmds)
+}
+
+priv fn State.sleep_loud(mut s: State) {
+    let gain: f32 = if s.sleep is .At(end) { std.f32.clamp(std.f32.round((end - s.today_ms).to_f32() / SLEEP_FADE_MS.to_f32() * 50.0) / 50.0, 0.0, 1.0) } else { 1.0 }
+    if gain == s.sleep_gain { return }
+    s.sleep_gain = gain
+    s.tell_volume()
+}
+
+/// Called again and again while the timer runs. True when it has just stopped the music.
+pub fn State.sleep_turn(mut s: State) -> bool {
+    let .At(end) = s.sleep else { return false }
+    if s.today_ms < end {
+        s.sleep_loud()
+        return false
+    }
+    s.sleep = .Off
+    if s.play.on {
+        s.play.on = false
+        s.orders.push(.Pause)
+    }
+    s.sleep_loud()
+    s.stirs += 1
+    true
+}
+
+/// The song is over and was to be the last: the next one waits at its start, for whoever presses Play. False when it wasn't.
+pub fn State.sleep_now(mut s: State, mut cmds: ui.Cmds<Msg>) -> bool {
+    if !(s.sleep is .Song) { return false }
+    s.sleep = .Off
+    s.skip(false, mut cmds)
+    s.play.on = false
+    s.play.loading = false
+    for i in 0..s.orders.len() { if s.orders[i] is .Play { ticket, uri, from_ms, .. } { s.orders[i] = .Play { ticket, uri: uri.clone(), from_ms, paused: true } } }
+    true
+}
+
+/// Minutes until it stops, the one that has begun too.
+pub fn State.sleep_left(s: State) -> u64 { if s.sleep is .At(end) { (std.num.max(end - s.today_ms, 0).to_u64() + 59_999) / 60_000 } else { 0 } }
+
+pub fn State.sleep_menu(mut s: State) {
+    s.close_all()
+    let items: Vec<Choice> = []
+    if s.sleep != .Off { items.push(Choice { label: if s.sleep is .At(_) { s.with("Turn off, {} min left", "${s.sleep_left()}") } else { "Turn off" }, symbol: "xmark", act: .Sleep(0) }) }
+    for (n, label) in [(15u64, "In 15 minutes"), (30, "In 30 minutes"), (45, "In 45 minutes"), (60, "In an hour"), (120, "In 2 hours")] { items.push(Choice { label: label.clone(), symbol: "moon", act: .Sleep(n), line: n == 15 && s.sleep != .Off }) }
+    items.push(Choice { label: "After this song", symbol: "music.note", act: .Sleep(SLEEP_SONG), line: true })
+    s.menu = .Some(Menu { x: s.w - 300.0, y: s.h - BAR_H - 26.0 - items.len().to_f32() * 34.0 - 9.0, on: .Nothing, items })
+}
+
+// Keys that work in all of Windows
+
+/// One of them: what it says, what the window is told (see `said`).
+pub struct Hot { pub label: str, pub what: u32 }
+const HOT_ALT: u32 = 0x100
+const HOT_CTRL: u32 = 0x200
+const HOT_SHIFT: u32 = 0x400
+const HOT_WIN: u32 = 0x800
+pub const HOT: [Hot; 5] = [
+    Hot { label: "Play and pause", what: 1 }, Hot { label: "Next song", what: 2 }, Hot { label: "Previous song", what: 3 }
+    Hot { label: "Louder", what: 7 }, Hot { label: "Quieter", what: 8 }
+]
+
+/// Every one as it is when nobody chose.
+pub fn hot_usual() -> Vec<u32> { [0x350, 0x327, 0x325, 0x326, 0x328] }
+
+/// What Windows should give us now, two numbers each: what the window is told, and the keys. Nothing while new ones are
+/// chosen, or the old ones could not be chosen again.
+pub fn State.hot_wanted(s: State) -> Vec<u32> {
+    let out: Vec<u32> = []
+    if !s.hot_on || s.hot_rec is .Some(_) { return out }
+    for i in 0..HOT.len() {
+        out.push(HOT[i].what)
+        out.push(s.hot[i])
+    }
+    out
+}
+
+pub fn State.hot_got(mut s: State, keys: u32) {
+    let .Some(i) = s.hot_rec else { return }
+    s.hot_rec = .None
+    if keys == 0 { return }
+    // Two that are the same change places, so that none is lost.
+    for k in 0..s.hot.len() { if s.hot[k] == keys { s.hot[k] = s.hot[i] } }
+    s.hot[i] = keys
+}
+
+/// "Ctrl + Alt + →"
+pub fn hot_name(keys: u32) -> str {
+    let out: Vec<str> = []
+    if keys / HOT_CTRL % 2 == 1 { out.push("Ctrl") }
+    if keys / HOT_ALT % 2 == 1 { out.push("Alt") }
+    if keys / HOT_SHIFT % 2 == 1 { out.push("Shift") }
+    if keys / HOT_WIN % 2 == 1 { out.push("Win") }
+    let k = keys % 256
+    out.push(if k >= 0x30 && k <= 0x39 || k >= 0x41 && k <= 0x5a {
+        let one: str = ""
+        std.text.push_char(mut one, std.text.Char(k))
+        one
+    } else if k >= 0x70 && k <= 0x87 { "F${k - 0x6f}" } else if k >= 0x60 && k <= 0x69 { "Num ${k - 0x60}" } else {
+        match k {
+            0x20 => "Space", 0x25 => "←", 0x26 => "↑", 0x27 => "→", 0x28 => "↓", 0x21 => "PgUp", 0x22 => "PgDn", 0x23 => "End", 0x24 => "Home", 0x2d => "Ins", 0x2e => "Del", 0x08 => "Backspace", 0x09 => "Tab", 0x0d => "Enter"
+            0xba => ";", 0xbb => "=", 0xbc => ",", 0xbd => "-", 0xbe => ".", 0xbf => "/", 0xc0 => "`", 0xdb => "[", 0xdc => "\\", 0xdd => "]", 0xde => "'", 0x6a => "Num *", 0x6b => "Num +", 0x6d => "Num -", 0x6e => "Num .", 0x6f => "Num /"
+            _ => "#$k"
+        }
+    })
+    std.text.join(out, " + ")
+}

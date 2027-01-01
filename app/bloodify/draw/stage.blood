@@ -3,20 +3,20 @@ namespace bloodify
 
 fn draw_stage(mut v: ui.View<Msg>, look: Look, s: State) {
     let shown = v.spring("awake", if s.awake || s.stage_settings || !s.play.on { 1.0 } else { 0.0 }, motion.SETTLE)
-    v.stack("stage", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x000000)) }) }) { v =>
+    v.stack("stage", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.ink(0x000000)) }) }) { v =>
         if !look.visual.is_none() { v.image("visual", ui.Size { w: s.w, h: s.h }, look.visual) }
         unseen(mut v, "wake", s.t("Visualizer"), ui.Style { bg: .Some(ui.Color.clear()) }, .Moved)
         if s.stage_words {
-            v.rect("shade", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ink(0x000000, 0.72)) }) })
+            v.rect("shade", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.ink(0x000000, 0.72)) }) })
             let wide = std.f32.min(s.w * 0.72, 1100.0)
             v.col("words", ui.Box { w: px(wide), h: px(s.h - 236.0 * shown), pad: ui.Insets { left: s.w * 0.05, top: 0.0, right: 0.0, bottom: 0.0 } }) { v => draw_words(mut v, look, s, wide - s.w * 0.05, s.h - 236.0 * shown, std.f32.clamp(s.w * 0.034, 28.0, 60.0)) }
         }
         if s.solo.now && s.solo.settled is .No && s.looks.trouble.is_empty() {
-            v.col("deaf", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => v.text("t", s.t("MusiQ can't hear Spotify's player, so there is no picture. Settings has a way."), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
+            v.col("deaf", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v => v.text("t", s.t("MusiQ can't hear Spotify's player, so there is no picture. Settings has a way."), v.style(ui.Style { color: .Some(s.ink(DIM)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
         }
         if !s.looks.trouble.is_empty() {
             v.col("bad", ui.Box { h: .Fill, align: .Center, justify: .Center }) { v =>
-                v.row("p", ui.Box { w: .Hug, pad: ui.Insets.xy(20.0, 12.0), style: v.style(ui.Style { radius: 12.0, bg: .Some(ink(0x0a0708, 0.88)) }) }) { v => v.text("t", s.sentence(s.looks.trouble), v.style(ui.Style { color: .Some(ink(BRIGHT)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
+                v.row("p", ui.Box { w: .Hug, pad: ui.Insets.xy(20.0, 12.0), style: v.style(ui.Style { radius: 12.0, bg: .Some(s.ink(0x0a0708, 0.88)) }) }) { v => v.text("t", s.sentence(s.looks.trouble), v.style(ui.Style { color: .Some(s.ink(BRIGHT)), font: ui.Font.aligned(15.5, MEDIUM, .Center) })) }
             }
         }
         if shown > 0.01 { draw_stage_over(mut v, look, s, shown) }
@@ -29,30 +29,30 @@ fn draw_stage_over(mut v: ui.View<Msg>, look: Look, s: State, shown: f32) {
         v.stack("low", ui.Box { h: px(380.0) }) { v =>
             // Thin strokes need a shade of their own over a bright picture: it is deepest where the title stands.
             v.col("dark", ui.Box { h: .Fill }) { v =>
-                v.rect("a", ui.Box { h: px(190.0), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x000000, 0.0), to: ink(0x000000, 0.66), vertical: true }) }) })
-                v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: ink(0x000000, 0.66), to: ink(0x000000, 0.94), vertical: true }) }) })
+                v.rect("a", ui.Box { h: px(190.0), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: s.ink(0x000000, 0.0), to: s.ink(0x000000, 0.66), vertical: true }) }) })
+                v.rect("b", ui.Box { h: .Fill, style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: s.ink(0x000000, 0.66), to: s.ink(0x000000, 0.94), vertical: true }) }) })
             }
             v.col("c", ui.Box { h: .Fill, justify: .End }) { v =>
                 v.row("song", ui.Box { h: px(108.0), gap: 20.0, align: .Center, pad: ui.Insets.xy(36.0, 0.0) }) { v =>
                     if s.song_now() is .Some(song) {
                         cover(mut v, look, "c", song.cover, song.album, 84.0, 8.0)
                         v.col("w", ui.Box { gap: 0.0 }) { v =>
-                            v.text_box("t", song.name, .Fill, px(68.0), v.style(type_of(52.0 * look.title, TITLES, 0xffffff)))
-                            line(mut v, "b", song.by, .Fill, type_of(17.0, MEDIUM, 0xd9cfd0))
+                            v.text_box("t", song.name, .Fill, px(68.0), v.style(s.type_of(52.0 * look.title, TITLES, 0xffffff)))
+                            line(mut v, "b", song.by, .Fill, s.type_of(17.0, MEDIUM, 0xd9cfd0))
                         }
                     }
                 }
                 draw_vein(mut v, look, s, s.w)
                 v.row("deeds", ui.Box { h: px(72.0), align: .Center, pad: ui.Insets { left: 30.0, top: 0.0, right: 30.0, bottom: 8.0 } }) { v =>
                     v.row("left", ui.Box { gap: 4.0, align: .Center }) { v =>
-                        if s.song_now() is .Some(song) { v.text_box("time", "${clock(s.play.at_ms)} / ${clock(song.ms)}", px(126.0), px(21.0), v.style(type_of(14.0, DIGITS, 0xc9bfc1))) }
+                        if s.song_now() is .Some(song) { v.text_box("time", "${clock(s.play.at_ms)} / ${clock(song.ms)}", px(126.0), px(21.0), v.style(s.type_of(14.0, DIGITS, 0xc9bfc1))) }
                         draw_volume(mut v, s, if s.w < 1080.0 { 84.0 } else { 112.0 })
                         v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.VolumeBy(0.0 - dy * 0.0022)) } else { .Pass } }
                     }
                     draw_transport(mut v, look, s, 46.0)
                     v.row("right", ui.Box { gap: if s.w < 1080.0 { 1.0 } else { 6.0 }, align: .Center, justify: .End }) { v =>
                         icon(mut v, s.way(), "lb", "chevron.left", s.t("The visual before"), 30.0, 13.0, TEXT, .NextLook(false))
-                        if s.looks.at < s.looks.all.len() { v.text_box("ln", s.t(s.looks.all[s.looks.at].name), px(if s.w < 1080.0 { 84.0 } else { 104.0 }), px(22.0), v.style(ui.Style { color: .Some(ink(TEXT)), font: ui.Font.aligned(14.5, HALF, .Center) })) }
+                        if s.looks.at < s.looks.all.len() { v.text_box("ln", s.t(s.looks.all[s.looks.at].name), px(if s.w < 1080.0 { 84.0 } else { 104.0 }), px(22.0), v.style(ui.Style { color: .Some(s.ink(TEXT)), font: ui.Font.aligned(14.5, HALF, .Center) })) }
                         icon(mut v, s.way(), "ln2", "chevron.right", s.t("The next visual"), 30.0, 13.0, TEXT, .NextLook(true))
                         switch(mut v, s.way(), "words", "quote.bubble", s.t("Lyrics"), lamp(s.stage_words), 38.0, 17.0, .StageWords)
                         switch(mut v, s.way(), "set", "slider.horizontal.3", s.t("Sliders"), lamp(s.stage_settings), 38.0, 17.0, .StageSettings)
@@ -73,15 +73,15 @@ fn draw_look_panel(mut v: ui.View<Msg>, s: State) {
     let h = std.f32.min(118.0 + n.to_f32() * 40.0 + x.sliders.len().to_f32() * 46.0 + 20.0, s.h - 260.0)
     float(mut v, s, "looks", s.w - 340.0 - 24.0, if s.frame > 0 { 52.0 } else { 24.0 }, 340.0, h) { v =>
         v.scroll("in", ui.Box { h: .Fill, pad: ui.Insets { left: 14.0, top: 14.0, right: 14.0, bottom: 14.0 } }) { v =>
-            line(mut v, "t", s.t("Visualizer"), .Fill, type_of(17.0, BOLD, TEXT))
+            line(mut v, "t", s.t("Visualizer"), .Fill, s.type_of(17.0, BOLD, TEXT))
             gap(mut v, "g", 8.0)
             for i in 0..n {
                 let on = i == s.looks.at
-                v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(if on { ink(s.hue(BLOOD)) } else { ui.Color.clear() }), hover_bg: .Some(if on { ink(s.hue(BLOOD)) } else { white(0.07) }) }) }) { v =>
+                v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(if on { s.ink(s.hue(BLOOD)) } else { ui.Color.clear() }), hover_bg: .Some(if on { s.ink(s.hue(BLOOD)) } else { s.white(0.07) }) }) }) { v =>
                     v.on_click(.Look(i))
-                    line(mut v, "n", if s.looks.all[i].own { s.looks.all[i].name } else { s.t(s.looks.all[i].name) }, .Fill, type_of(15.5, HALF, 0xffffff))
-                    if s.looks.all[i].own { v.text("o", s.t("yours"), v.style(type_of(13.0, MEDIUM, if on { 0xffffff } else { s.hue(FAINT) }))) }
-                    if !s.looks.all[i].trouble.is_empty() { symbol(mut v, s.way(), "bad", "exclamationmark.triangle.fill", 16.0, 12.0, 2, ink(0xffb23e)) }
+                    line(mut v, "n", if s.looks.all[i].own { s.looks.all[i].name } else { s.t(s.looks.all[i].name) }, .Fill, s.type_of(15.5, HALF, 0xffffff))
+                    if s.looks.all[i].own { v.text("o", s.t("yours"), v.style(s.type_of(13.0, MEDIUM, if on { 0xffffff } else { s.hue(FAINT) }))) }
+                    if !s.looks.all[i].trouble.is_empty() { symbol(mut v, s.way(), "bad", "exclamationmark.triangle.fill", 16.0, 12.0, 2, s.ink(0xffb23e)) }
                 }
             }
             gap(mut v, "g2", 12.0)
@@ -91,22 +91,22 @@ fn draw_look_panel(mut v: ui.View<Msg>, s: State) {
                 if !k.options.is_empty() {
                     let at = std.num.min(std.f32.max(now, 0.0).to_u64(), k.options.len() - 1)
                     v.row_at("s", i, ui.Box { h: px(46.0), align: .Center, pad: ui.Insets.xy(4.0, 0.0) }) { v =>
-                        line(mut v, "l", s.t(k.label), .Fill, type_of(14.0, MEDIUM, 0xd9cfd0))
-                        pill_small(mut v, "o", s.t(k.options[at]), .Slide { name: k.name.clone(), to: ((at + 1) % k.options.len()).to_f32() })
+                        line(mut v, "l", s.t(k.label), .Fill, s.type_of(14.0, MEDIUM, 0xd9cfd0))
+                        pill_small(mut v, s.way(), "o", s.t(k.options[at]), .Slide { name: k.name.clone(), to: ((at + 1) % k.options.len()).to_f32() })
                     }
                     continue
                 }
                 v.col_at("s", i, ui.Box { h: px(46.0), pad: ui.Insets.xy(4.0, 0.0) }) { v =>
                     v.row("w", ui.Box { h: px(20.0), align: .Center }) { v =>
-                        line(mut v, "l", s.t(k.label), .Fill, type_of(14.0, MEDIUM, 0xd9cfd0))
-                        v.text("n", decimals(now), v.style(type_of(13.0, DIGITS, s.hue(FAINT))))
+                        line(mut v, "l", s.t(k.label), .Fill, s.type_of(14.0, MEDIUM, 0xd9cfd0))
+                        v.text("n", decimals(now), v.style(s.type_of(13.0, DIGITS, s.hue(FAINT))))
                     }
                     slider(mut v, s.way(), "k", s.t(k.label), (now - k.min) / std.f32.max(k.max - k.min, 0.0001), 304.0) { r => .Slide { name: k.name.clone(), to: k.min + r * (k.max - k.min) } }
                 }
             }
             v.row("end", ui.Box { gap: 8.0, align: .Center }) { v =>
-                if x.sliders.len() > 0 { pill_small(mut v, "reset", s.t("As it was"), .LookReset) }
-                pill_small(mut v, "own", s.t("Add your own"), .OwnVisuals)
+                if x.sliders.len() > 0 { pill_small(mut v, s.way(), "reset", s.t("As it was"), .LookReset) }
+                pill_small(mut v, s.way(), "own", s.t("Add your own"), .OwnVisuals)
             }
         }
     }

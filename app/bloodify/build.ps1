@@ -29,7 +29,7 @@ try {
     $was = $env:LOCALAPPDATA
     $env:LOCALAPPDATA = $keep
     try {
-        $jobs = foreach ($look in 'tunnel', 'light-show', 'melt', 'minimal', 'blocks') { Start-Process "$root\out\vis.exe" "shot $look --at 1 --size 320x180 -o `"$keep\$look.png`"" -NoNewWindow -PassThru }
+        $jobs = foreach ($look in 'tunnel', 'light-show', 'melt', 'minimal', 'blocks', 'mercury', 'night-city', 'echo') { Start-Process "$root\out\vis.exe" "shot $look --at 1 --size 320x180 -o `"$keep\$look.png`"" -NoNewWindow -PassThru }
         $jobs | Wait-Process
     } finally { $env:LOCALAPPDATA = $was }
     Copy-Item "$keep\MusiQ\cache\shaders\*.cso" "$to\shaders"

@@ -126,6 +126,8 @@ pub enum Msg {
     GlassOn
     /// One of `THEMES`.
     ThemeTo(u64)
+    /// One of `SKINS`.
+    SkinTo(u64)
     /// Whether the window's cross only hides it.
     ToTray
     /// Whether Windows starts MusiQ, and whether it then shows only beside the clock.
@@ -133,6 +135,16 @@ pub enum Msg {
     StartSmall
     /// Whether MusiQ looks for a newer version by itself.
     LookOut
+    /// The small window over all others, or the whole one again.
+    Mini(bool)
+    /// What the sleep timer can be set to, in a menu over the player; a number as `Act.Sleep` has it.
+    SleepMenu
+    /// How long one song fades into the next, in seconds.
+    Cross(u64)
+    /// Keys that work in all of Windows: on or off; one of them waits for other keys; these were pressed, 0 for none.
+    HotOn
+    HotRecord(u64)
+    HotGot(u32)
     EqBand { band: u64, db: f32 }
     EqPreset(u64)
     Palette
@@ -201,7 +213,9 @@ pub enum Msg {
 
 /// What a menu does with the things it was opened on.
 @derive(Copy, Eq)
-pub enum Act { Play, PlayNext, InLine, Like, AddTo, Pin, OpenFolder, ArtistNo(u64), Remove, Album, Artist, Radio, CopyLink, Rename, DeleteList, Follow, PlayMixed, Unline, Reveal, Credits }
+pub enum Act { Play, PlayNext, InLine, Like, AddTo, Pin, OpenFolder, ArtistNo(u64), Remove, Album, Artist, Radio, CopyLink, Rename, DeleteList, Follow, PlayMixed, Unline, Reveal, Credits,
+    /// The music stops after so many minutes; 0 never, `SLEEP_SONG` at the end of this song.
+    Sleep(u64) }
 
 pub struct Choice { pub label: str, pub symbol: str = "", pub act: Act, pub keys: str = "", pub line: bool = false, pub grave: bool = false, pub more: bool = false }
 
@@ -405,6 +419,8 @@ pub struct State {
     pub glass: bool = false
     /// The place in `THEMES` of the colours that were chosen.
     pub theme: u64 = 0
+    /// The place in `SKINS` of the theme of the whole window.
+    pub skin: u64 = 0
     /// The window's cross only hides it: MusiQ goes on beside the clock.
     pub to_tray: bool = false
     /// As Windows has it, not as MusiQ remembers it: it can be turned off in the Task Manager too.
@@ -490,6 +506,19 @@ pub struct State {
     pub play: Play = Play {}
     /// The slider's place; `loudness` tells what it does.
     pub volume: f32 = 0.85
+    /// When the music stops by itself; and how loud it still is on the way there, 0 to 1.
+    pub sleep: Sleep = .Off
+    pub sleep_gain: f32 = 1.0
+    /// So many seconds of a song's end lie under the start of the next one.
+    pub cross: u64 = 0
+    /// The small window over all others.
+    pub mini: bool = false
+    /// Keys that work in all of Windows, in the order of `HOT`; which of them Windows did not give us, a bit each; and the one
+    /// that waits to be pressed.
+    pub hot_on: bool = false
+    pub hot: Vec<u32> = hot_usual()
+    pub hot_bad: i32 = 0
+    pub hot_rec: Option<u64> = .None
     /// How much larger than usual everything is.
     pub zoom: f32 = 1.0
     pub zoom_held: Option<f32> = .None
@@ -667,6 +696,8 @@ pub enum Order {
     Seek(u64)
     Volume(f32)
     Eq(sound.Curve)
+    /// So many seconds of one song's end lie under the start of the next.
+    Cross(u64)
     Stop
 }
 
@@ -675,4 +706,4 @@ pub enum Order {
 pub enum Wish { Fullscreen, Copy(str), Folder, DragWindow, ZoomWindow, SmallWindow, CloseWindow, Autostart(bool), Reveal(str), Say(str), Browse(str), Details,
     /// The clipboard is looked at once, for a key.
     PasteKey, WatchKey,
-    Update(ToUpdate), Install(str) }
+    Update(ToUpdate), Install(str), Mini(bool) }

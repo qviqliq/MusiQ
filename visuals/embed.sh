@@ -11,7 +11,7 @@ cd "$(dirname "$0")" || exit 1
   echo
   echo '/// What `vis new` writes, with NAME for its name.'
   printf 'pub const STARTER: str = r#"'; cat looks/starter.wgsl; echo '"#'
-  for id in light-show melt tunnel blocks minimal; do
+  for id in light-show melt tunnel blocks minimal mercury night-city echo; do
     [ -f "looks/$id.wgsl" ] || continue
     echo; printf 'priv const %s: str = r#"' "$(echo $id | tr 'a-z-' 'A-Z_')"; cat "looks/$id.wgsl"; echo '"#'
   done
@@ -19,7 +19,7 @@ cd "$(dirname "$0")" || exit 1
   echo '/// The visuals that come with the library.'
   echo 'pub fn looks() -> Vec<Built> {'
   echo '    ['
-  for id in light-show melt tunnel blocks minimal; do
+  for id in light-show melt tunnel blocks minimal mercury night-city echo; do
     [ -f "looks/$id.wgsl" ] && echo "        Built { id: \"$id\", source: $(echo $id | tr 'a-z-' 'A-Z_') },"
   done
   echo '    ]'
