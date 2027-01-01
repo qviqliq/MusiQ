@@ -118,8 +118,6 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
             v.row("sides", ui.Box { h: .Hug, gap: SETTINGS_GAP }) { v =>
                 v.col("choices", ui.Box { w: .Fill, h: .Hug }) { v =>
                     settings_choices(mut v, s)
-                    gap(mut v, "g4", 20.0)
-                    settings_keys(mut v, s)
                 }
                 v.col("more", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } }) { v =>
                     settings_commands(mut v, s)
@@ -129,8 +127,6 @@ fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
             settings_choices(mut v, s)
             gap(mut v, "g1", 18.0)
             settings_commands(mut v, s)
-            gap(mut v, "g4", 20.0)
-            settings_keys(mut v, s)
         }
     }
 }
@@ -254,19 +250,7 @@ fn settings_commands(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-fn settings_keys(mut v: ui.View<Msg>, s: State) {
-    line(mut v, "keys", s.t("Keys"), .Fill, type_of(16.5, HALF, TEXT))
-    gap(mut v, "g2", 8.0)
-    let keys = all_keys(s)
-    for i in 0..keys.len() {
-        v.row_at("key", i, ui.Box { h: px(30.0), gap: 16.0, align: .Center }) { v =>
-            line(mut v, "k", keys[i].0, px(130.0), type_of(14.5, HALF, TEXT))
-            line(mut v, "t", keys[i].1, .Fill, type_of(14.5, REGULAR, DIM))
-        }
-    }
-}
-
-/// Every key and what it does, as Settings and the sheet of keys write them.
+/// Every key and what it does, for the sheet of keys.
 fn all_keys(s: State) -> Vec<(str, str)> {
     let all = [("V", s.t("The visualizer, and back")), ("⌘ +  ⌘ −  ⌘ 0", s.t("Larger, smaller, as it was")), (s.t("Space"), s.t("Play and pause")), ("⌘ ←  ⌘ →", s.t("The song before, the next song")), ("← →", s.t("5 seconds back, 5 on")), ("⌘ ↑  ⌘ ↓", s.t("Louder, quieter")), ("⌘ K", s.t("Every command, every playlist")), ("⌘ L", s.t("Search")), ("⌘ [  ⌘ ]", s.t("Back, forward")), ("⌘ F", s.t("Find in this list, or search")), ("L  Q  E", s.t("Lyrics, queue, equalizer")), ("S  R  M", s.t("Shuffle, repeat, mute")), ("A", s.t("Add the song to a playlist")), ("⌘ Z", s.t("Undo")), ("?", s.t("All keys"))]
     [(s.key_here(k), t.clone()) for (k, t) in all if !s.key_here(k).is_empty()]

@@ -231,8 +231,8 @@ pub fn State.page(s: State) -> Page {
         .Settings => {
             let folders = s.folders.len().to_f32() * 40.0
             let listed = (commands(s).len() - 1).to_f32() * COMMAND_H
-            // Side by side the longer of the two counts: what can be set with the keys under it, or the commands.
-            Page { hero: if s.settings_wide() { PAGE_TOP + 88.0 + std.f32.max(1035.0 + folders + 52.0 + all_keys(s).len().to_f32() * 30.0, 64.0 + listed) + 32.0 } else { 2100.0 + listed + folders } }
+            // Side by side the longer of the two counts: what can be set, or the commands.
+            Page { hero: if s.settings_wide() { PAGE_TOP + 88.0 + std.f32.max(1035.0 + folders, 64.0 + listed) + 32.0 } else { 1305.0 + listed + folders } }
         }
         .List(_) => {
             let shelves: Vec<f32> = []

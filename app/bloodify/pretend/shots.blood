@@ -73,7 +73,7 @@ fn shots() -> u8 needs { ui.WindowHost, std.sys.Env, std.sys.Fs, std.sys.Stdio }
             load_cover(mut sh, mut look, "pretend:c$n", "app/bloodify/pretend/covers/c$n.jpg")
         }
         let base = pretend_state()
-        let pics: Vec<str> = ["home", "playlist", "liked", "album", "artist", "artist-wide", "artist-five", "artist-low", "liked-by", "shelf", "keys", "credits", "search", "lyrics", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "settings-wide", "settings-foot", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "halt-early", "early-page", "halt-account", "halt-now", "halt-slow"]
+        let pics: Vec<str> = ["home", "playlist", "liked", "album", "artist", "artist-wide", "artist-five", "artist-low", "liked-by", "shelf", "keys", "credits", "search", "lyrics", "queue", "eq", "menu", "palette", "add", "drag", "dialog", "stage", "stage-words", "stage-look", "welcome", "no-entry", "guest", "search-none", "search-before", "no-list", "bright", "mosaic", "paused", "adder", "songmenu", "tip", "lib-all", "lib-custom", "lib-list", "lib-large", "lib-small", "lib-menu", "covers-only", "wide", "wide-now", "settings", "settings-wide", "settings-foot", "settings-end", "small", "scripts", "scrolled", "scrolling", "scrolled-narrow", "scrolled-panel", "scrolled-artist", "tint-light", "tint-grey", "folded", "solo-1", "solo-2", "solo-3", "solo-4", "solo-5", "solo-6", "halt-early", "early-page", "halt-account", "halt-now", "halt-slow"]
         for name in only { if name.starts_with("tip:") { pics.push(name.clone()) } }
         for name in pics {
             if !only.is_empty() && !only.contains(name) { continue }
@@ -346,6 +346,11 @@ priv fn screen_of(mut s: State, name: str) {
             s.place = .Settings
             s.folders = ["/Users/you/Music"]
             s.took_ms = 43
+        }
+        "settings-end" => {
+            s.place = .Settings
+            s.folders = ["/Users/you/Music"]
+            s.scroll.insert(s.place.key(), 9999.0)
         }
         "settings-wide" | "settings-foot" => {
             s.place = .Settings
