@@ -4,9 +4,9 @@ namespace bloodify
 fn draw_right(mut v: ui.View<Msg>, look: Look, s: State) {
     if s.right_w() == 0.0 { return }
     let e = s.edge()
-    let w = s.right_w() - (if s.right_alone() { e * 2.0 } else { e })
-    v.col("right", ui.Box { w: px(s.right_w()), h: .Fill, pad: ui.Insets { left: if s.right_alone() { e } else { 0.0 }, top: e, right: e, bottom: 0.0 } }) { v => v.col("pane", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if s.is_glass() { ui.Color.clear() } else { ink(s.hue(0x0e0a0b)) }), clip_children: true, squircle: true, radius: if s.is_glass() { PANE_ROUND } else { 0.0 } }) }) { v =>
-        if s.right_top() > e { v.spacer("up", .Fill, px(s.right_top() - e)) }
+    let w = s.right_w() - (if s.right_alone() { e } else { 0.0 })
+    v.col("right", ui.Box { w: px(s.right_w()), h: .Fill, pad: ui.Insets { left: if s.right_alone() { e } else { 0.0 }, top: 0.0, right: 0.0, bottom: 0.0 } }) { v => v.col("pane", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if s.is_glass() { ui.Color.clear() } else { ink(s.hue(0x0e0a0b)) }), clip_children: true, squircle: true, radii: .Some(s.right_round()) }) }) { v =>
+        if s.right_top() > 0.0 { v.spacer("up", .Fill, px(s.right_top())) }
         v.col("body", ui.Box { h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { v => match s.right {
         .Queue => draw_queue(mut v, look, s)
         .Lyrics => draw_words(mut v, look, s, w, s.main_h() - s.right_top(), 23.0)

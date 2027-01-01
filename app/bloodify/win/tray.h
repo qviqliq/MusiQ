@@ -4,6 +4,7 @@
 // `say` gets the numbers of `said` in mac.blood. The menu keeps a thread of its own: while it is open the window goes on.
 void tray_begin(HWND window, NowSay say);
 void tray_end(void);
+void tray_buttons(void); // the taskbar made its button for the window: ours go under its picture
 // Whether the window's cross is to hide it only: the person wants it so, and there is a sign to bring it back with.
 bool tray_keeps(void);
 bool tray_begun(void);

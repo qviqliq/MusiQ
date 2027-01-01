@@ -242,6 +242,8 @@ priv fn window_loop(
             r.invalidate(ui.app.MAIN)
         }
         s.today_ms = std.time.wall_ns() / 1_000_000
+        // The start has enough to do.
+        if !mode.quiet && t - began > 15_000_000_000 { s.look_alone() }
         s.hour = if (try std.time.local(std.time.Timestamp { ns: std.time.wall_ns() })).ok() is .Some(z) { z.time.hour.to_u64() } else { 20 }
         let line = s.line_of_mac(!LAYERS || bare || mode.hidden)
         let line_new = line != look.apart
@@ -274,6 +276,7 @@ priv fn window_loop(
                 sh.on_change { i => .Resized { w: i.w, h: i.h, focused: i.focused, scale: i.scale } }
                 if scripted { sh.every("script", std.time.millis(mode.beat.to_i64()), .Nothing) }
                 if s.solo.open && (s.solo.state is .Unpaired) { sh.every("pair", std.time.seconds(1), .SoloWaited) }
+                if s.look_out && !mode.quiet { sh.every("look", std.time.seconds(20), .Nothing) }
                 if fading { sh.every("fade", std.time.millis(8), .Nothing) }
                 if s.play.loading { sh.every("load", std.time.seconds(1), .Waited) }
                 if dancing { sh.every("dance", std.time.millis(DANCE_MS), .Tick) }
@@ -425,6 +428,11 @@ priv fn window_loop(
                 .Reveal(x) => MacWindow.reveal(if x.is_empty() { d.visuals } else { x })
                 .Say(_) => {}
                 .Browse(url) => MacAny.browse(url)
+                .Update(x) => { let _ = chores.try_send(.Update(x.clone())) }
+                .Install(path) => if MacWindow.install(std.bytes.of_str(path)) == 0 {
+                    s.fresh = .Failed("The installer did not start")
+                    r.invalidate(ui.app.MAIN)
+                }
                 .WatchKey => MacWindow.key_watch()
                 .PasteKey => {
                     let b: [u8; 512] = [0; 512]

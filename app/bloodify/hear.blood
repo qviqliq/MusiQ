@@ -154,6 +154,7 @@ priv fn State.learn(mut s: State, move n: News, mut cmds: ui.Cmds<Msg>) {
             s.sift()
         }
         .Kept(bytes) => s.kept = .Some(bytes)
+        .Updated(f) => s.updated(f, mut cmds)
         .Where { ticket, lists, done } => if s.adder is .Some(open) && open.ticket == ticket {
             let a = open.clone()
             // What was ticked meanwhile is newer than what is told.

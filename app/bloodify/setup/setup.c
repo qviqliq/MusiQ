@@ -3,6 +3,7 @@
 // where; the uninstaller takes away what stands there, and nothing else.
 //
 //   MusiQ-Setup.exe [/S [/NOSTART] [/NODESKTOP]] [/D=folder]     /S asks nothing; /D is last, or in quotes: "/D=folder"
+//   MusiQ-Setup.exe /UPDATE [/D=folder]   MusiQ itself runs this: as /S, but the shortcuts stay as they are and MusiQ opens again
 //   uninstall.exe [/S]
 #define COBJMACROS
 #include <windows.h>
@@ -31,6 +32,7 @@ static wchar_t g_dir[ROOM];
 static bool g_data; // settings, sign-in and cache go too
 #else
 static bool g_start = true, g_desktop = true; // the shortcuts
+static bool g_update;
 #endif
 static wchar_t g_why[600];
 
@@ -97,6 +99,12 @@ static bool make_link(const KNOWNFOLDERID *id, const wchar_t *exe) {
     if (l) IShellLinkW_Release(l);
     if (SUCCEEDED(h)) SHChangeNotify(SHCNE_CREATE, SHCNF_PATHW, at, NULL);
     return SUCCEEDED(h);
+}
+#endif
+#ifndef REMOVER
+static bool has_link(const KNOWNFOLDERID *id) {
+    wchar_t at[ROOM];
+    return link_path(id, at) && PathFileExistsW(at);
 }
 #endif
 // Only one that leads to this MusiQ: another of that name is somebody else's.
@@ -498,15 +506,32 @@ static DWORD WINAPI worker(void *x) {
     PostMessageW(g_w, DONE, ok, 0);
     return ok;
 }
+#ifndef REMOVER
+static void open_musiq(void) {
+    // Not with ShellExecute, which may still be at it when this program ends.
+    wchar_t exe[ROOM], run[ROOM + 2];
+    PROCESS_INFORMATION p;
+    STARTUPINFOW how = { .cb = sizeof how };
+    join(exe, g_dir, L"MusiQ.exe");
+    swprintf(run, ROOM + 2, L"\"%ls\"", exe);
+    if (CreateProcessW(NULL, run, NULL, NULL, FALSE, 0, NULL, g_dir, &how, &p)) { CloseHandle(p.hThread); CloseHandle(p.hProcess); }
+}
+// Nobody sees the installer at work here, so what goes wrong is said, and the MusiQ that was closed comes back.
+static int update(void) {
+    bool ok = !runs() || close_musiq();
+    if (!ok) swprintf(g_why, 600, L"%ls", say(L"MusiQ is still running. Close it and try again.", L"MusiQ ещё работает. Закройте его и попробуйте снова."));
+    bool closed = ok;
+    ok = ok && work();
+    if (!ok) MessageBoxW(NULL, g_why, L"MusiQ", MB_OK | MB_ICONWARNING | MB_SETFOREGROUND);
+    if (closed) open_musiq();
+    return ok ? 0 : 1;
+}
+#endif
 static void go(void) {
     if (g_stage == BUSY) return;
     if (g_stage >= GOOD) {
 #ifndef REMOVER
-        if (g_stage == GOOD && SendMessageW(g_one, BM_GETCHECK, 0, 0) == BST_CHECKED) {
-            wchar_t exe[ROOM];
-            join(exe, g_dir, L"MusiQ.exe");
-            ShellExecuteW(NULL, NULL, exe, NULL, g_dir, SW_SHOWNORMAL);
-        }
+        if (g_stage == GOOD && SendMessageW(g_one, BM_GETCHECK, 0, 0) == BST_CHECKED) open_musiq();
 #endif
         DestroyWindow(g_w);
         return;
@@ -614,6 +639,11 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE before, PWSTR line, int show) {
     for (int i = 1; argv && i < argc; i++) {
         if (!_wcsicmp(argv[i], L"/NOSTART")) g_start = false;
         if (!_wcsicmp(argv[i], L"/NODESKTOP")) g_desktop = false;
+        if (!_wcsicmp(argv[i], L"/UPDATE")) {
+            g_update = g_quiet = true;
+            g_start = has_link(&FOLDERID_Programs);
+            g_desktop = has_link(&FOLDERID_Desktop);
+        }
     }
     // In quotes as one argument, or bare to the end of the line, as other installers take it.
     const wchar_t *d = wcsstr(line, L"/D=");
@@ -624,6 +654,7 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE before, PWSTR line, int show) {
     if (g_quiet) {
 #ifndef REMOVER
         if (!settle_dir()) return 2;
+        if (g_update) return update();
 #endif
         if (runs() && !close_musiq()) return 2;
         return work() ? 0 : 1;

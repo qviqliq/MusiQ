@@ -12,8 +12,9 @@
 #include <stdio.h>
 #include <wchar.h>
 #include "tray.h"
+#include "taskbar.h"
 
-enum { SIGN = WM_APP + 1, ANEW = WM_APP + 2, OPEN = 1000, QUIT = 1001, LEVEL = 2000 };
+enum { SIGN = WM_APP + 1, ANEW = WM_APP + 2, BUTTONS = WM_APP + 3, OPEN = 1000, QUIT = 1001, LEVEL = 2000 };
 // The words, in the order in which tray.blood sends them.
 enum { SONG, PLAY, NEXT, BEFORE, LIKE, MIX, AGAIN, LOUD, MUTE, SHOW, SETTINGS, LEAVE, WORDS };
 enum { HAS_SONG = 1, LIKED = 2, MIXED = 4, REPEATS = 8, MUTED = 16, INSIDE = 32, KEEPS = 64, PLAYS = 128 };
@@ -52,6 +53,20 @@ static void take_icon(void) {
     if (GetModuleFileNameW(NULL, at, 1024)) SHDefExtractIconW(at, 0, 0, &fresh, NULL, (UINT)size);
     g_icon = fresh ? fresh : LoadIconW(NULL, IDI_APPLICATION);
 }
+
+static void give_buttons(void) {
+    struct buttons b = { 0 };
+    AcquireSRWLockShared(&g_lock);
+    b.plays = g_flags & PLAYS;
+    b.can_play = g_flags & INSIDE;
+    b.can_skip = b.can_play && g_flags & HAS_SONG;
+    wcscpy(b.play, g_words[PLAY]);
+    wcscpy(b.next, g_words[NEXT]);
+    wcscpy(b.before, g_words[BEFORE]);
+    ReleaseSRWLockShared(&g_lock);
+    buttons_show(g_main, &b);
+}
+void tray_buttons(void) { if (g_tray) PostMessageW(g_tray, BUTTONS, 0, 0); }
 
 void tray_show(void) {
     bl_unhide();
@@ -282,7 +297,9 @@ static LRESULT CALLBACK heard(HWND w, UINT m, WPARAM a, LPARAM b) {
     case WM_TIMER: KillTimer(w, a); if (!g_there) put_sign(NIM_ADD); return 0;
     case WM_MEASUREITEM: measure((MEASUREITEMSTRUCT *)b); return TRUE;
     case WM_DRAWITEM: draw((const DRAWITEMSTRUCT *)b); return TRUE;
-    case ANEW: put_sign(NIM_MODIFY); return 0;
+    case ANEW: put_sign(NIM_MODIFY); give_buttons(); return 0;
+    case WM_SETTINGCHANGE:
+    case BUTTONS: buttons_forget(); give_buttons(); return 0;
     case WM_CLOSE: {
         NOTIFYICONDATAW d = sign();
         Shell_NotifyIconW(NIM_DELETE, &d);
@@ -306,6 +323,7 @@ static void follow_dark(void) {
 }
 
 static DWORD WINAPI live(void *ready) {
+    HRESULT com = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     WNDCLASSW c = { .lpfnWndProc = heard, .hInstance = GetModuleHandleW(NULL), .lpszClassName = L"MusiQ.Tray" };
     RegisterClassW(&c);
     g_taskbar = RegisterWindowMessageW(L"TaskbarCreated");
@@ -315,6 +333,7 @@ static DWORD WINAPI live(void *ready) {
     SetEvent(ready);
     MSG m;
     while (g_tray && GetMessageW(&m, NULL, 0, 0) > 0) { TranslateMessage(&m); DispatchMessageW(&m); }
+    if (SUCCEEDED(com)) CoUninitialize();
     return 0;
 }
 

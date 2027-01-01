@@ -5,9 +5,19 @@ namespace bloodify
 
 /// Whether panels are glass: only with colours to show.
 pub fn State.is_glass(s: State) -> bool { s.tones.len() == 3 }
-/// How far the panes stand from the window's edge and from each other; 0 without glass. The parts of the window keep their
+/// How far the panes stand from each other; 0 without glass. They reach to the window's own edge and into its corners. The parts of the window keep their
 /// places, so a press finds the same things: a pane only takes its margins out of its part's own.
 pub fn State.edge(s: State) -> f32 { if s.is_glass() { 8.0 } else { 0.0 } }
+/// The same at the right of the page: nothing when the page ends where the window does.
+pub fn State.edge_right(s: State) -> f32 { if s.right_w() > 0.0 { s.edge() } else { 0.0 } }
+
+/// The corners of the sidebar, the page and the panel at the right: round only where one looks at another and at the player.
+fn State.side_round(s: State) -> ui.CornerRadii { ui.CornerRadii.new(0.0, 0.0, if s.is_glass() { PANE_ROUND } else { 0.0 }, 0.0) }
+fn State.main_round(s: State) -> ui.CornerRadii {
+    let r = if s.is_glass() { PANE_ROUND } else { 0.0 }
+    ui.CornerRadii.new(0.0, 0.0, if s.edge_right() > 0.0 { r } else { 0.0 }, r)
+}
+fn State.right_round(s: State) -> ui.CornerRadii { ui.CornerRadii.new(0.0, 0.0, 0.0, if s.is_glass() { PANE_ROUND } else { 0.0 }) }
 
 /// The three colours of the light, from the cover of the song that plays; none without glass.
 pub fn Look.tones(look: Look, s: State) -> Vec<u32> {
@@ -155,10 +165,11 @@ pub const PANE_ROUND: f32 = 16.0
 /// Behind the whole window: the light, and the panes over it, one under each part.
 fn draw_ground(mut v: ui.View<Msg>, look: Look, s: State) {
     let e = s.edge()
-    let high = s.h - BAR_H - e
-    let main = if s.right_alone() { 0.0 } else { s.main_w() - e * 2.0 }
-    let right = s.right_w() - (if s.right_alone() { e * 2.0 } else { e })
-    let panes: [(f32, f32, f32, f32); 4] = [(e, e, s.side_w() - e, high), (s.side_w() + e, e, main, high), (s.w - e - right, e, right, high), (e, s.h - BAR_H + e, s.w - e * 2.0, BAR_H - e * 2.0)]
+    let high = s.h - BAR_H
+    let main = if s.right_alone() { 0.0 } else { s.main_w() - e - s.edge_right() }
+    let right = s.right_w() - (if s.right_alone() { e } else { 0.0 })
+    let panes: [(f32, f32, f32, f32); 4] = [(0.0, 0.0, s.side_w(), high), (s.side_w() + e, 0.0, main, high), (s.w - right, 0.0, right, high), (0.0, high + e, s.w, BAR_H - e)]
+    let rounds: [ui.CornerRadii; 4] = [s.side_round(), s.main_round(), s.right_round(), ui.CornerRadii.zero()]
     v.stack("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.light_in(s.w * 0.5, s.h * 0.5)) }) }) { v =>
         v.decorative()
         let light = look.covers.melted(s.light_from(), THEMES[s.theme].main)
@@ -167,9 +178,9 @@ fn draw_ground(mut v: ui.View<Msg>, look: Look, s: State) {
             let (x, y, w, h) = panes[i]
             if w <= 0.0 { continue }
             v.col_ix(i, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { v =>
-                v.stack("pane", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radius: PANE_ROUND, squircle: true, bg: .Some(ink(0x000000, PANE_DARK)) }) }) { v =>
-                    v.rect("sheen", ui.Box { h: px(std.f32.min(h, 220.0)), style: v.style(ui.Style { radius: PANE_ROUND, squircle: true, gradient: .Some(ui.Gradient { from: white(0.05), to: white(0.0), vertical: true }) }) })
-                    draw_rim(mut v, w, PANE_ROUND)
+                v.stack("pane", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radii: .Some(rounds[i]), squircle: true, bg: .Some(ink(0x000000, PANE_DARK)) }) }) { v =>
+                    v.rect("sheen", ui.Box { h: px(std.f32.min(h, 220.0)), style: v.style(ui.Style { radii: .Some(rounds[i]), squircle: true, gradient: .Some(ui.Gradient { from: white(0.05), to: white(0.0), vertical: true }) }) })
+                    v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { radii: .Some(rounds[i]), squircle: true, border_w: 1.0, border: .Some(white(0.14)) }) })
                 }
             }
         }

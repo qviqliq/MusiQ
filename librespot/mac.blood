@@ -95,7 +95,8 @@ pub layer Web.Mac: Web needs { MacCalls } {
     }
     fn status(h: u64) -> u32 { MacCalls.http_status(h).to_u32() }
     fn header(h: u64, name: str) -> str {
-        let b: [u8; 512] = [0; 512]
+        // The address of a redirect may be a long one.
+        let b: [u8; 4096] = [0; 4096]
         let n = MacCalls.http_header(h, name, mut b)
         std.text.from_utf8_lossy(b[0..n])
     }

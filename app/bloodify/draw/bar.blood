@@ -72,11 +72,9 @@ fn spinner(mut v: ui.View<Msg>, key: str, size: f32, color: ui.Color) {
 /// Behind everything in the bar, up from its lower edge: strong at the foot, where no words stand, and faint behind them.
 fn draw_columns(mut v: ui.View<Msg>, s: State) {
     if s.columns.len() < 2 { return }
-    // In glass they stand inside the pane, clear of its round corners.
-    let (side, foot): (f32, f32) = if s.is_glass() { (24.0, 9.0) } else { (0.0, 0.0) }
-    let n = std.num.max(((s.w - side * 2.0) / COLUMN).to_u64(), 2)
-    let each = (s.w - side * 2.0) / n.to_f32()
-    v.row("columns", ui.Box { h: .Fill, align: .End, pad: ui.Insets { left: side, top: 0.0, right: side, bottom: foot } }) { v =>
+    let n = std.num.max((s.w / COLUMN).to_u64(), 2)
+    let each = s.w / n.to_f32()
+    v.row("columns", ui.Box { h: .Fill, align: .End }) { v =>
         v.decorative()
         for i in 0..n {
             let x = i.to_f32() / (n - 1).to_f32()
@@ -113,8 +111,8 @@ fn draw_bar(mut v: ui.View<Msg>, look: Look, s: State) {
             v.end_memo(move g)
         }
         if s.is_glass() {
-            // Along the upper edge of the pane, clear of its round corners.
-            v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: PANE_ROUND + 12.0, top: 7.0, right: PANE_ROUND + 12.0, bottom: 0.0 } }) { v => draw_vein(mut v, look, s, s.w - (PANE_ROUND + 12.0) * 2.0) }
+            // Along the upper edge of the pane.
+            v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 0.0, top: 7.0, right: 0.0, bottom: 0.0 } }) { v => draw_vein(mut v, look, s, s.w) }
         } else { draw_vein(mut v, look, s, s.w) }
     }
 }
@@ -157,10 +155,10 @@ fn artists(mut v: ui.View<Msg>, key: str, song: Song, st: ui.Style, room: f32) {
 }
 
 fn draw_parts(mut v: ui.View<Msg>, look: Look, s: State, side: f32) {
-    v.row("parts", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: s.edge(), top: if s.is_glass() { 14.0 } else { 12.0 }, right: s.edge(), bottom: 0.0 } }) { v =>
+    v.row("parts", ui.Box { h: .Fill, align: .Center, pad: ui.Insets { left: 0.0, top: if s.is_glass() { 19.0 } else { 12.0 }, right: 0.0, bottom: 0.0 } }) { v =>
         v.row("now", ui.Box { w: px(side), gap: 14.0, align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 12.0, bottom: 0.0 } }) { v =>
             if s.song_now() is .Some(song) {
-                cover(mut v, look, "c", song.cover, song.album, if s.is_glass() { 46.0 } else { 56.0 }, 6.0)
+                cover(mut v, look, "c", song.cover, song.album, if s.is_glass() { 50.0 } else { 56.0 }, 6.0)
                 v.col("w", ui.Box { w: .Hug, max_w: std.f32.max(side - if s.slim() { 134.0 } else { 190.0 }, 60.0) }) { v =>
                     words_button(mut v, "t", song.name, type_of(16.0, MEDIUM, TEXT), .Act(.Album))
                     if s.play.loading && s.play.waited >= WAIT_LONG && !song.uri.starts_with("file:") {

@@ -62,7 +62,7 @@ fn draw_frame(mut v: ui.View<Msg>, look: Look, s: State) {
     let whole = s.stage || (s.who is .Out | .Waiting)
     v.row("frame", ui.Box { h: px(FRAME_H) }) { v =>
         v.stack("left", ui.Box { w: px(if whole { s.w } else { s.side_w() }), h: .Fill }) { v =>
-            v.row("name", ui.Box { h: .Fill, align: .Center, justify: if s.side_w() == SIDE_SMALL && !whole { .Center } else { .Start }, pad: ui.Insets { left: if s.side_w() == SIDE_SMALL && !whole { if whole { 0.0 } else { s.edge() } } else { 22.0 + s.edge() * 0.25 }, top: 6.0 + (if whole { 0.0 } else { s.edge() }), right: 0.0, bottom: 0.0 } }) { v =>
+            v.row("name", ui.Box { h: .Fill, align: .Center, justify: if s.side_w() == SIDE_SMALL && !whole { .Center } else { .Start }, pad: ui.Insets { left: if s.side_w() == SIDE_SMALL && !whole { 0.0 } else { 22.0 }, top: 6.0, right: 0.0, bottom: 0.0 } }) { v =>
                 word(mut v, "n", "MusiQ", type_of(20.0 * look.title, TITLES, if s.focused { TEXT } else { s.hue(FAINT) }))
             }
             v.on_input { move e => frame_input(e) }
@@ -72,8 +72,7 @@ fn draw_frame(mut v: ui.View<Msg>, look: Look, s: State) {
             v.stack("right", ui.Box { w: px(s.right_w()), h: px(s.right_top()) }) { v => v.on_input { move e => frame_input(e) } }
         }
     }
-    let e = if whole { 0.0 } else { s.edge() }
-    v.row("buttons", ui.Box { h: px(TOP_H), gap: 0.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: e, right: 8.0 + e * 0.75, bottom: 0.0 } }) { v =>
+    v.row("buttons", ui.Box { h: px(TOP_H), gap: 0.0, align: .Center, justify: .End, pad: ui.Insets { left: 0.0, top: 0.0, right: 8.0, bottom: 0.0 } }) { v =>
         frame_button(mut v, s, "small", "\u{E921}", s.t("Minimize"), .Minimize)
         frame_button(mut v, s, "large", if s.frame == 2 { "\u{E923}" } else { "\u{E922}" }, if s.frame == 2 { s.t("Restore") } else { s.t("Maximize") }, .Maximize)
         frame_button(mut v, s, "close", "\u{E8BB}", s.t("Close"), .CloseWindow)

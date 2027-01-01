@@ -21,6 +21,8 @@ pub extern service MacWindow {
     fn before(hidden: i32) = "bl_before"
     /// Whether the system starts MusiQ: 1 and 0 change it, -1 only asks. Answers how it is then.
     fn autostart(on: i32) -> i32 = "bl_autostart"
+    /// Runs the installer of a newer version, which closes this one; 0 when it did not start. Nothing on a Mac.
+    fn install(path: [u8]) -> i32 = "bl_install"
     /// While AppKit keeps the thread to itself (an edge of the window is pulled), lets it go on until it needs a round of
     /// ours, and answers 1; otherwise 0.
     fn follow() -> i32 = "bl_follow"

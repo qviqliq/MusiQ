@@ -263,6 +263,10 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         .ToTray => s.to_tray = !s.to_tray
         .Autostart => s.wishes.push(.Autostart(!s.autostart))
         .StartSmall => s.start_small = !s.start_small
+        .LookOut => {
+            s.look_out = !s.look_out
+            s.look_due = 0
+        }
         .EqOn => {
             s.eq_on = !s.eq_on
             s.tell_eq()
@@ -364,6 +368,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
                 s.filter = ""
                 s.sift()
             }
+            else if s.place is .Settings { s.happen(s.out_of_settings(), mut cmds) }
             else { s.sel = Set.new() }
             cmds.focus(ui.Id.none())
         }
@@ -398,6 +403,7 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .OwnVisuals => s.wishes.push(.Reveal(""))
         .ClearSongs => s.asks.push(.Kept { clear: true })
+        .Update => s.update_step()
         .Waited => s.waited()
         .SoloOpen | .SoloClose | .SoloGo | .SoloText(_) | .SoloDeaf | .SoloUse(_) | .SoloRekey | .SoloRemove | .SoloWaited => {}
         .HaltAgain => {
@@ -466,6 +472,9 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
 
 // Places
 
+/// What closes Settings: the page before them, or Home when they were the first.
+pub fn State.out_of_settings(s: State) -> Msg { if s.back.is_empty() { .Go(.Home) } else { .Back } }
+
 pub fn State.go(mut s: State, move p: Place) {
     // In a narrow window they stand where the page is wanted.
     if s.right_alone() { s.right = .None }
@@ -501,7 +510,10 @@ priv fn State.show(mut s: State, move p: Place) {
     s.matches = []
     s.order = []
     s.no_list = ""
-    if p is .Settings { s.asks.push(.Kept { clear: false }) }
+    if p is .Settings {
+        s.asks.push(.Kept { clear: false })
+        if s.fresh is .Unknown && s.look_out && !s.in_panel { s.update_step() }
+    }
     // The folders are looked through again each time their page is opened.
     if p is .List(u) { if u.is_empty() { return } else if u.starts_with(LIKED_BY) {} else if u == LOCAL { s.asks.push(.Folders(s.folders.clone())) } else { s.asks.push(.List(u.clone())) } }
     if p is .Shelf { of, name } {

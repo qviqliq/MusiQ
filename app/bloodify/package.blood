@@ -25,7 +25,7 @@ Package {
             frameworks: ["Cocoa", "MediaPlayer", "Metal", "QuartzCore", "IOSurface", "CoreAudio"]
         }
         windows: Link {
-            c_sources: ["win/bloodify.c", "win/now.c", "win/tray.c"]
+            c_sources: ["win/bloodify.c", "win/now.c", "win/tray.c", "win/taskbar.c"]
             c_flags: ["-std=c17", "-O2", "-Wall", "-Wextra", "-D_CRT_SECURE_NO_WARNINGS", "-DNOMINMAX", "-DUNICODE"]
             // The first one goes into the program: not every PC has VCRUNTIME140.dll.
             libs: ["libvcruntime", "user32", "shell32", "ole32", "comctl32", "advapi32", "uuid", "runtimeobject", "shcore", "windowscodecs", "dwmapi", "gdi32", "msimg32"]

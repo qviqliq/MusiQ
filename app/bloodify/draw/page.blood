@@ -31,7 +31,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
     let light = s.light(look)
     let glass = s.is_glass()
     let e = s.edge()
-    v.stack("main", ui.Box { w: px(w), h: .Fill, pad: ui.Insets { left: e, top: e, right: e, bottom: 0.0 } }) { v => v.stack("pane", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if glass { ui.Color.clear() } else { ink(s.hue(BACK)) }), clip_children: true, squircle: glass, radius: if glass { PANE_ROUND } else { 0.0 } }) }) { v =>
+    v.stack("main", ui.Box { w: px(w), h: .Fill, pad: ui.Insets { left: e, top: 0.0, right: s.edge_right(), bottom: 0.0 } }) { v => v.stack("pane", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if glass { ui.Color.clear() } else { ink(s.hue(BACK)) }), clip_children: true, squircle: glass, radii: .Some(s.main_round()) }) }) { v =>
         // The light falls from the top and goes with the page.
         let deep = if s.place is .List(_) { 1.0 } else { 0.7 }
         let far = std.f32.clamp(1.0 - off / 520.0, 0.0, 1.0)
@@ -53,7 +53,7 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
             }
         }
         let sp = page.span(off, h)
-        let at = ui.ListAt { first: sp.first, end: sp.end, anchor: sp.first, top: sp.top - e, sticky: .None, count: page.blocks() }
+        let at = ui.ListAt { first: sp.first, end: sp.end, anchor: sp.first, top: sp.top, sticky: .None, count: page.blocks() }
         v.list("page", ui.Box { h: .Fill }, at) { v =>
             for b in sp.first..sp.end {
                 if b == 0 {
@@ -104,14 +104,14 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
         }
         v.on_input { move e => list_input(e, s, .Scroll(wheel_of(e))) }
         if s.drag is .Some(d) && d.live && s.target(d) is .Before { row, .. } {
-            let y = page.top_of_row(row) - off - e
+            let y = page.top_of_row(row) - off
             v.col("drop", ui.Box { h: .Fill, pad: ui.Insets { left: s.margin(), top: std.f32.max(y - 1.0, 0.0), right: s.margin(), bottom: 0.0 } }) { v =>
                 v.rect("l", ui.Box { h: px(2.0), style: v.style(ui.Style { corners: .Capsule, bg: .Some(ink(s.hue(BRIGHT))) }) })
             }
         }
         if s.asking { draw_asked(mut v, s) }
         draw_top(mut v, look, s, off, light)
-        draw_scrollbar(mut v, s.rolling, off, page.height(), h - e, s.over_h() - e)
+        draw_scrollbar(mut v, s.rolling, off, page.height(), h, s.over_h())
     } }
 }
 
@@ -130,12 +130,11 @@ fn draw_scrollbar(mut v: ui.View<Msg>, rolling: bool, off: f32, all: f32, h: f32
 /// Back, on, and the search field in the middle; under it the name of a list whose head has gone by.
 fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color) {
     let list = s.place is .List(_)
-    let e = s.edge()
     let tint = if s.is_glass() { s.light_in(s.side_w() + s.main_w() * 0.5, 30.0) } else { mix(ink(s.hue(BACK)), light, 0.30) }
     if s.sticks() && s.open_list() is .Some(l) {
         // It fades in as the big button goes under the strip.
         let shown = std.f32.clamp((off - s.sticks_at() - 34.0) / 20.0, 0.0, 1.0)
-        v.col("stuck", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: TOP_H - e, right: 0.0, bottom: 0.0 } }) { v =>
+        v.col("stuck", ui.Box { h: .Hug, pad: ui.Insets { left: 0.0, top: TOP_H, right: 0.0, bottom: 0.0 } }) { v =>
             v.stack("name", ui.Box { h: px(NAME_H), style: v.style(ui.Style { opacity: shown }) }) { v =>
                 // Nothing under it hears a press.
                 unseen(mut v, "ground", l.name, ui.Style { bg: .Some(tint) }, .Nothing)
@@ -152,7 +151,7 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
         v.on_input { move e => if e.kind is .Wheel { dy, .. } { .Send(.Scroll(dy)) } else { .Pass } }
     }
     let solid = std.f32.clamp(if list { (off - 10.0) / 50.0 } else { (off - 20.0) / 120.0 * 0.94 }, 0.0, 1.0)
-    v.row("top", ui.Box { h: px(TOP_H - e), gap: 4.0, align: .Center, pad: ui.Insets.xy(20.0 - e, 0.0), style: v.style(ui.Style { bg: .Some(tint.with_alpha(solid)) }) }) { v =>
+    v.row("top", ui.Box { h: px(TOP_H), gap: 4.0, align: .Center, pad: ui.Insets { left: 20.0 - s.edge(), top: 0.0, right: 20.0 - s.edge_right(), bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(tint.with_alpha(solid)) }) }) { v =>
         if s.ask_alone() {
             draw_ask(mut v, s)
             return
@@ -169,7 +168,14 @@ fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color
                 v.text("t", s.t("Offline"), v.style(type_of(14.0, HALF, BRIGHT)))
             }
         }
-        icon(mut v, s.way(), "set", "gearshape.fill", s.t("Settings"), 36.0, 16.0, if s.place is .Settings { s.hue(MARK) } else { DIM }, .Go(.Settings))
+        let out = if s.fresh is .Newer(r) { s.with("Version {} is out", r.version) } else { "" }
+        v.stack("gear", ui.Box { w: px(36.0), h: px(36.0) }) { v =>
+            // A dot for a newer version, under the button, so that it takes no press from it.
+            if !out.is_empty() {
+                v.col("new", ui.Box { w: px(36.0), h: px(36.0), pad: ui.Insets { left: 24.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { v => v.rect("dot", ui.Box { w: px(7.0), h: px(7.0), style: v.style(ui.Style { corners: .Circle, bg: .Some(ink(s.hue(BRIGHT))) }) }) }
+            }
+            icon(mut v, s.way(), "set", "gearshape.fill", if out.is_empty() { s.t("Settings") } else { out.clone() }, 36.0, 16.0, if s.place is .Settings { s.hue(MARK) } else { DIM }, .Go(.Settings))
+        }
         if s.buttons_w() > 0.0 { v.spacer("buttons", px(BUTTONS_W - 16.0), px(1.0)) }
     }
     v.on_input { move e => match e.kind {

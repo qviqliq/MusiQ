@@ -19,6 +19,7 @@
 #include <string.h>
 #include "now.h"
 #include "tray.h"
+#include "taskbar.h"
 
 uint64_t blood_ui_post_event(uint64_t host, uint64_t kind, uint64_t mods, int64_t a, int64_t b);
 uint64_t blood_ui_toggle_fullscreen(uint64_t host);
@@ -160,6 +161,12 @@ static LRESULT CALLBACK ours(HWND w, UINT m, WPARAM a, LPARAM b, UINT_PTR id, DW
         say(what, 0);
         return TRUE;
     }
+    case WM_COMMAND: {
+        int what = buttons_clicked(a);
+        if (!what) break;
+        say(what, 0);
+        return 0;
+    }
     case WM_CLOSE:
         if (a == TRAY_QUIT || !tray_keeps()) break;
         ShowWindow(w, SW_HIDE);
@@ -179,6 +186,7 @@ static LRESULT CALLBACK ours(HWND w, UINT m, WPARAM a, LPARAM b, UINT_PTR id, DW
         if (a && g_watch) say(41, 0);
         break;
     }
+    if (m == buttons_ready()) tray_buttons();
     if (m == g_front && g_front) {
         tray_show();
         return 0;
@@ -514,6 +522,25 @@ uint64_t bl_resources(uint8_t *out, uint64_t room) {
     for (wchar_t *c = at; *c; c++) if (*c == L'\\') *c = L'/';
     return give(at, out, room);
 }
+// The installer goes into the folder that this MusiQ runs from, closes it and opens the new one: /UPDATE in setup/setup.c.
+int32_t bl_install(const uint8_t *s, uint64_t n) {
+    wchar_t *setup = wide(s, n), me[MAX_PATH], line[MAX_PATH * 3];
+    DWORD k = GetModuleFileNameW(NULL, me, MAX_PATH);
+    wchar_t *end = k && k < MAX_PATH ? wcsrchr(me, L'\\') : NULL;
+    PROCESS_INFORMATION p;
+    STARTUPINFOW how = { .cb = sizeof how };
+    bool ok = false;
+    if (setup && end && wcslen(setup) < MAX_PATH) {
+        *end = 0;
+        for (wchar_t *c = setup; *c; c++) if (*c == L'/') *c = L'\\';
+        swprintf(line, MAX_PATH * 3, L"\"%ls\" /UPDATE \"/D=%ls\"", setup, me);
+        ok = CreateProcessW(setup, line, NULL, NULL, FALSE, 0, NULL, NULL, &how, &p);
+        if (ok) { CloseHandle(p.hThread); CloseHandle(p.hProcess); }
+    }
+    free(setup);
+    return ok;
+}
+
 int32_t bl_pid(void) { return (int32_t)GetCurrentProcessId(); }
 // Megabytes in use, and the seconds of processor time so far.
 double bl_memory(void) {

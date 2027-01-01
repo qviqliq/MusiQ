@@ -15,6 +15,7 @@ pub struct Saved {
     pub theme: str = ""
     pub to_tray: bool = false
     pub start_small: bool = false
+    pub look_out: bool = true
     pub place: str = "home"
     /// 0 where the slider was still the root of the loudness, 1 since each part of it is as many dB.
     pub taper: u64 = 0
@@ -69,7 +70,7 @@ pub struct Kept { pub songs: Vec<Song>, pub side: Vec<Side>, pub lists: Vec<List
 
 pub fn State.saved(s: State) -> Saved {
     let x = Saved {
-        lang: s.lang.key(), glass: s.glass, theme: THEMES[s.theme].key.clone(), to_tray: s.to_tray, start_small: s.start_small,
+        lang: s.lang.key(), glass: s.glass, theme: THEMES[s.theme].key.clone(), to_tray: s.to_tray, start_small: s.start_small, look_out: s.look_out,
         place: s.place.key(), taper: 1, zoom: s.zoom.to_f64(), volume: s.volume.to_f64(), eq: [s.eq.preamp], eq_on: s.eq_on, preset: s.preset, shuffle: s.queue.shuffle,
         repeat: match s.queue.repeat { .Off => 0, .All => 1, .One => 2 }, right: match s.right { .None => 0, .Queue => 1, .Lyrics => 2, .Now => 3 }, panel: s.panel,
         kind: KINDS.find_index({ x => x == s.browse.kind }) ?? 0, whose: match s.browse.whose { .Anyone => 0, .Mine => 1, .Spotify => 2 }, by: ORDERS.find_index({ x => x == s.browse.by }) ?? 0, shape: SHAPES.find_index({ x => x == s.browse.shape }) ?? 0,
@@ -104,6 +105,7 @@ pub fn State.restore(mut s: State, x: Saved) {
     s.theme = theme_of(x.theme)
     s.to_tray = x.to_tray
     s.start_small = x.start_small
+    s.look_out = x.look_out
     for n in x.songs { if s.lib.songs.find(n.uri) is .None { let _ = s.lib.songs.put(n.clone()) } }
     let at = std.f32.clamp(x.volume.to_f32(), 0.0, 1.0)
     s.volume = if x.taper == 0 { place_of_loudness(at * at) } else { at }

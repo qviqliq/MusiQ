@@ -67,9 +67,8 @@ fn draw_sidebar(mut v: ui.View<Msg>, look: Look, s: State) {
     let w = s.side_w()
     let small = w == SIDE_SMALL
     let here = s.place.key()
-    let e = s.edge()
-    v.col("side", ui.Box { w: px(w), h: .Fill, pad: ui.Insets { left: e, top: e, right: 0.0, bottom: 0.0 } }) { v => v.col("pane", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if s.is_glass() { ui.Color.clear() } else { ink(s.hue(0x070505)) }), clip_children: s.is_glass(), squircle: true, radius: if s.is_glass() { PANE_ROUND } else { 0.0 } }) }) { v =>
-        v.col("nav", ui.Box { h: px((if small { 96.0 } else { 92.0 }) - e), gap: 2.0, pad: ui.Insets { left: if small { 10.0 } else { 10.0 - e * 0.25 }, top: 46.0 - e, right: 10.0, bottom: 0.0 } }) { v =>
+    v.col("side", ui.Box { w: px(w), h: .Fill }) { v => v.col("pane", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(if s.is_glass() { ui.Color.clear() } else { ink(s.hue(0x070505)) }), clip_children: s.is_glass(), squircle: true, radii: .Some(s.side_round()) }) }) { v =>
+        v.col("nav", ui.Box { h: px(if small { 96.0 } else { 92.0 }), gap: 2.0, pad: ui.Insets { left: 10.0, top: 46.0, right: 10.0, bottom: 0.0 } }) { v =>
             draw_nav(mut v, s.way(), "home", "house.fill", s.t("Home"), s.place is .Home, small, .Home)
         }
         if small {

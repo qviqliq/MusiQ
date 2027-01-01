@@ -1,0 +1,172 @@
+/// The version of MusiQ, and the way to a newer one: the releases on GitHub.
+namespace bloodify
+
+/// This version. `setup/build.ps1` reads it from here.
+pub const VERSION: str = "1.2.0"
+const LATEST: str = "https://api.github.com/repos/qviqliq/MusiQ/releases/latest"
+const RELEASES: str = "https://github.com/qviqliq/MusiQ/releases/download/"
+
+/// The installer of a newer version. `sum` is its SHA-256 as GitHub tells it.
+@derive(Eq, bind.Pack)
+pub struct Release { pub version: str, pub url: str, pub sum: str }
+
+/// How this version stands to the newest.
+@derive(Eq, bind.Pack)
+pub enum Fresh {
+    Unknown
+    Looking
+    Newest
+    Newer(Release)
+    Loading(Release)
+    /// The installer is here and whole: it closes MusiQ and opens the new one.
+    Ready(str)
+    Failed(str)
+}
+
+@derive(Eq)
+pub enum ToUpdate { Look, Take(Release) }
+
+@derive(Eq, Show)
+pub enum NoUpdate { Net, Odd, Broken, Disk }
+
+/// Whether version `a` is newer than `b`: "1.10.0" is newer than "1.9.2".
+pub fn newer(a: str, b: str) -> bool {
+    let (x, y) = (a.split("."), b.split("."))
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let m = if i < x.len() { std.num.parse_u64(x[i]) ?? 0 } else { 0 }
+        let n = if i < y.len() { std.num.parse_u64(y[i]) ?? 0 } else { 0 }
+        if m != n { return m > n }
+    }
+    false
+}
+
+/// What GitHub's answer about the last release says to a MusiQ of version `mine`.
+pub fn read_release(body: Vec<u8>, mine: str) -> Fresh fails { NoUpdate } {
+    let v = std.json.Value.parse_bytes(body) ?? .Null
+    let version = (v.get("tag_name") ?? .Null).as_str() ?? ""
+    if version.starts_with("v") { version = version[1..].clone() }
+    if version.is_empty() { fail .Odd }
+    if !newer(version, mine) { return .Newest }
+    let assets = v.get("assets") ?? .Null
+    if !assets.is_array() { fail .Odd }
+    for i in 0..assets.len() {
+        let a = assets.at(i) ?? .Null
+        if ((a.get("name") ?? .Null).as_str() ?? "") != "MusiQ-Setup-$version.exe" { continue }
+        let url = (a.get("browser_download_url") ?? .Null).as_str() ?? ""
+        let sum = (a.get("digest") ?? .Null).as_str() ?? ""
+        if !url.starts_with(RELEASES) || !sum.starts_with("sha256:") || sum.len() != 71 { fail .Odd }
+        return .Newer(Release { version, url, sum: sum[7..].clone() })
+    }
+    fail .Odd
+}
+
+/// Whether an installer is the one that GitHub has.
+pub fn whole(body: Vec<u8>, r: Release) -> bool { !body.is_empty() && std.enc.hex_str(std.crypto.sha256(body)) == r.sum }
+
+/// Goes along with a redirect: GitHub keeps its files on another host.
+priv fn load(first: str) -> Vec<u8> needs { librespot.Web } fails { NoUpdate } {
+    let url = first.clone()
+    for _ in 0..4 {
+        if !url.starts_with("https://") { fail .Odd }
+        let h = librespot.Web.start(librespot.Request { url: url.clone(), headers: [("User-Agent", "MusiQ/$VERSION")] })
+        if h == 0 { fail .Odd }
+        defer librespot.Web.drop(h)
+        while librespot.Web.going(h) is .Running { librespot.Web.wait(h, 1000) }
+        if librespot.Web.going(h) is .Failed { fail .Net }
+        let status = librespot.Web.status(h)
+        if status >= 301 && status <= 308 {
+            url = librespot.Web.header(h, "Location")
+            continue
+        }
+        if status != 200 { fail .Net }
+        let body: Vec<u8> = []
+        while librespot.Web.take(h, mut body, std.u64.MAX) > 0 {}
+        return body
+    }
+    fail .Odd
+}
+
+/// Looks for a newer version, or fetches its installer into `dir`.
+pub fn update(what: ToUpdate, dir: str) -> Fresh needs { librespot.Web, std.sys.Fs } {
+    try {
+        match what {
+            .Look => read_release(load(LATEST)?, VERSION)?
+            .Take(r) => {
+                let body = load(r.url)?
+                if !whole(body, r) { fail NoUpdate.Broken }
+                let path = "$dir/MusiQ-Setup.exe"
+                try { std.sys.Fs.make_dir_all(dir)?; std.sys.Fs.write_atomic(path, body)? } catch { _ => fail NoUpdate.Disk }
+                .Ready(path)
+            }
+        }
+    } catch {
+        NoUpdate.Net => Fresh.Failed("GitHub does not answer. Check the connection and try again")
+        NoUpdate.Odd => Fresh.Failed("GitHub has no installer that MusiQ can use")
+        NoUpdate.Broken => Fresh.Failed("The download came damaged and was thrown away")
+        NoUpdate.Disk => Fresh.Failed("The installer could not be written to the disk")
+    }
+}
+
+/// How long after a look for a newer version the next one comes by itself, and how long after one that failed.
+const LOOK_EVERY_MS: i64 = 6 * 3_600_000
+const LOOK_AGAIN_MS: i64 = 10 * 60_000
+
+/// Looks for a newer version when it is time, without a word unless there is one. Called in every round.
+fn State.look_alone(mut s: State) {
+    if !s.look_out || s.in_panel { return }
+    // A clock that was set back would put it off for long.
+    let wait = s.look_due - s.today_ms
+    if wait > 0 && wait <= LOOK_EVERY_MS { return }
+    if s.fresh is .Looking | .Loading(_) | .Newer(_) | .Ready(_) { return }
+    s.look()
+    s.alone = true
+    s.stirs += 1
+}
+
+priv fn State.look(mut s: State) {
+    s.look_due = s.today_ms + LOOK_EVERY_MS
+    s.wishes.push(.Update(.Look))
+    s.fresh = .Looking
+}
+
+/// The button beside the version.
+fn State.update_step(mut s: State) {
+    s.alone = false
+    match s.fresh {
+        .Looking | .Loading(_) | .Ready(_) => {}
+        .Newer(r) => {
+            s.wishes.push(.Update(.Take(r.clone())))
+            s.fresh = .Loading(r.clone())
+        }
+        _ => s.look()
+    }
+}
+
+/// What a worker found.
+fn State.updated(mut s: State, move f: Fresh, mut cmds: ui.Cmds<Msg>) {
+    let alone = s.alone
+    s.alone = false
+    if alone {
+        if f is .Failed(_) {
+            // Nobody asked, so nobody is told.
+            s.look_due = s.today_ms + LOOK_AGAIN_MS
+            s.fresh = .Unknown
+            return
+        }
+        if f is .Newer(r) && !(s.place is .Settings) { s.say(s.with("Version {} is out. The update is in the settings", r.version), .Plain, mut cmds) }
+    }
+    if f is .Ready(path) { s.wishes.push(.Install(path.clone())) }
+    s.fresh = f
+}
+
+fn State.update_words(s: State) -> str {
+    match s.fresh {
+        .Unknown => s.t("Updates come from GitHub")
+        .Looking => s.t("Looking for a newer version")
+        .Newest => s.t("This is the newest version")
+        .Newer(r) => s.with("Version {} is out", r.version)
+        .Loading(r) => s.with("Fetching version {}", r.version)
+        .Ready(_) => s.t("MusiQ closes now and opens again by itself")
+        .Failed(why) => s.t(why)
+    }
+}

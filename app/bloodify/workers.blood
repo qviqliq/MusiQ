@@ -6,7 +6,7 @@ pub struct Pic { pub want: Want, pub pixels: Vec<u8>, pub side: u32, pub tokens:
 pub enum Painted { Here(Pic), Missing(Want) }
 
 /// What the two workers do: pictures, and the files on this Mac.
-pub enum Chore { Paint(Want), Files(ToFiles), Rest }
+pub enum Chore { Paint(Want), Files(ToFiles), Update(ToUpdate), Rest }
 
 /// A worker. It ends when its inbox closes.
 pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.sync.Channel<Painted>, news: std.sync.Channel<News>, wake: () -> ()) needs { librespot.Web, librespot.Journal, std.sys.Fs, std.tasks.Tasks, MacAny } {
@@ -24,6 +24,7 @@ pub fn work_on(dir: str, made_up: str, inbox: std.sync.Channel<Chore>, out: std.
                     let _ = out.try_send(made)
                 }
                 .Files(x) => files(x, news)
+                .Update(x) => { let _ = news.try_send(.Updated(update(x, "$dir/../update"))) }
                 .Rest => continue
             }
             wake()

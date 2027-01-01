@@ -567,6 +567,7 @@ void bl_drag(int32_t twice) {
 int32_t bl_frame(void) { return 0; }
 int32_t bl_autostart(int32_t on) { (void)on; return 0; }
 void bl_zoomed(int32_t after) { (void)after; }
+int32_t bl_install(const uint8_t *s, uint64_t n) { (void)s; (void)n; return 0; }
 void bl_colours(const uint32_t *rgb, size_t n) { (void)rgb; (void)n; }
 void bl_window(int32_t what) { if (what) [g_window performClose:nil]; else [g_window miniaturize:nil]; }
 void bl_fullscreen(void) { [g_window toggleFullScreen:nil]; }

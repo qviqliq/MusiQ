@@ -131,6 +131,8 @@ pub enum Msg {
     /// Whether Windows starts MusiQ, and whether it then shows only beside the clock.
     Autostart
     StartSmall
+    /// Whether MusiQ looks for a newer version by itself.
+    LookOut
     EqBand { band: u64, db: f32 }
     EqPreset(u64)
     Palette
@@ -184,6 +186,8 @@ pub enum Msg {
     OwnVisuals
     /// Takes the kept songs off the disk.
     ClearSongs
+    /// Looks for a newer MusiQ, or takes the one that was found.
+    Update
     DropFolder(u64)
     Retry
     Quit
@@ -406,6 +410,11 @@ pub struct State {
     /// As Windows has it, not as MusiQ remembers it: it can be turned off in the Task Manager too.
     pub autostart: bool = false
     pub start_small: bool = false
+    pub fresh: Fresh = .Unknown
+    /// MusiQ looks for a newer version by itself; when it does so next, and whether it is at it now.
+    pub look_out: bool = true
+    pub look_due: i64 = 0
+    pub alone: bool = false
     /// The light in the glass, `Look.tones`; empty without.
     pub tones: Vec<u32> = []
     /// How high the columns at the foot of the player stand, 0 to 1 from the lows to the highs; none while nothing plays.
@@ -618,6 +627,7 @@ pub enum News {
     Dressed(Vec<(str, str, str)>)
     /// Bytes of songs on the disk.
     Kept(u64)
+    Updated(Fresh)
     /// Playlists that were looked at: which of the songs each has, and when something was last added to it.
     Where { ticket: u64, lists: Vec<(str, Vec<u64>, i64)>, done: bool }
     Looks(Vec<LookInfo>)
@@ -664,4 +674,5 @@ pub enum Order {
 @derive(Eq)
 pub enum Wish { Fullscreen, Copy(str), Folder, DragWindow, ZoomWindow, SmallWindow, CloseWindow, Autostart(bool), Reveal(str), Say(str), Browse(str), Details,
     /// The clipboard is looked at once, for a key.
-    PasteKey, WatchKey }
+    PasteKey, WatchKey,
+    Update(ToUpdate), Install(str) }

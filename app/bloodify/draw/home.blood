@@ -80,7 +80,7 @@ fn State.ask_x(s: State) -> f32 { if s.ask_alone() { 20.0 } else { std.f32.min((
 fn draw_asked(mut v: ui.View<Msg>, s: State) {
     unseen(mut v, "beside", s.t("Close"), ui.Style { bg: .Some(ui.Color.clear()) }, .Close)
     if s.searches.is_empty() { return }
-    float(mut v, s, "asked", s.ask_x() - s.edge(), TOP_H - 2.0 - s.edge(), s.ask_w(), 42.0 + s.searches.len().to_f32() * 40.0) { v =>
+    float(mut v, s, "asked", s.ask_x() - s.edge(), TOP_H - 2.0, s.ask_w(), 42.0 + s.searches.len().to_f32() * 40.0) { v =>
         v.col("in", ui.Box { h: .Fill, pad: ui.Insets { left: 6.0, top: 10.0, right: 6.0, bottom: 6.0 } }) { v =>
             v.row("t", ui.Box { h: px(26.0), pad: ui.Insets.xy(10.0, 0.0) }) { v => line(mut v, "t", s.t("Searched before"), .Fill, type_of(13.0, MEDIUM, s.hue(FAINT))) }
             for i in 0..s.searches.len() {
@@ -108,113 +108,160 @@ fn setting(mut v: ui.View<Msg>, key: str, title: str, about: str) {
 }
 
 fn draw_settings(mut v: ui.View<Msg>, look: Look, s: State) {
-    v.col("h", ui.Box { h: .Fill, max_w: 760.0, gap: 0.0, pad: ui.Insets { left: s.margin(), top: PAGE_TOP, right: s.margin(), bottom: 0.0 } }) { v =>
-        v.text_box("t", s.t("Settings"), .Fill, px(64.0), v.style(type_of(46.0 * look.title, TITLES, 0xffffff)))
+    v.col("h", ui.Box { h: .Fill, gap: 0.0, pad: ui.Insets { left: s.margin(), top: PAGE_TOP, right: s.margin(), bottom: 0.0 } }) { v =>
+        v.row("head", ui.Box { h: px(64.0), align: .Center }) { v =>
+            v.text_box("t", s.t("Settings"), .Fill, px(64.0), v.style(type_of(46.0 * look.title, TITLES, 0xffffff)))
+            icon(mut v, s.way(), "x", "xmark", s.t("Close"), 40.0, 15.0, TEXT, s.out_of_settings())
+        }
         gap(mut v, "g0", 24.0)
-        v.row("who", ui.Box { h: px(68.0), align: .Center }) { v =>
-            match s.who {
-                .In { name } => {
-                    setting(mut v, "s", "Spotify", "${s.with("Signed in as {}", name)}${if s.took_ms > 0 { s.with(". The last song began {} ms after it was asked for", "${s.took_ms}") } else { "" }}")
-                    pill(mut v, s.way(), "b", s.t("Sign out"), "", false, .SignOut)
+        if s.settings_wide() {
+            v.row("sides", ui.Box { h: .Hug, gap: SETTINGS_GAP }) { v =>
+                v.col("choices", ui.Box { w: .Fill, h: .Hug }) { v =>
+                    settings_choices(mut v, s)
+                    gap(mut v, "g4", 20.0)
+                    settings_keys(mut v, s)
                 }
-                _ => {
-                    setting(mut v, "s", "Spotify", s.t("Not signed in"))
-                    pill(mut v, s.way(), "b", s.t("Sign in"), "", true, .SignIn)
+                v.col("more", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 0.0 } }) { v =>
+                    settings_commands(mut v, s)
                 }
             }
+        } else {
+            settings_choices(mut v, s)
+            gap(mut v, "g1", 18.0)
+            settings_commands(mut v, s)
+            gap(mut v, "g4", 20.0)
+            settings_keys(mut v, s)
         }
-        v.rect("l0", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("size", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
-            setting(mut v, "s", s.t("Size"), if s.in_panel { s.t("How large everything is") } else { s.t("How large everything is. Ctrl + and Ctrl − do the same, Ctrl 0 is as it was") })
-            let z = s.zoom_held ?? s.zoom
-            v.text_box("n", "${std.f32.round(z * 100.0).to_u64()} %", px(56.0), px(20.0), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(14.0, DIGITS, .Right) }))
-            slider_held(mut v, s.way(), "z", s.t("Size"), z - 0.8, 150.0) { x, pulled => if pulled { .ZoomHold(0.8 + x) } else { .ZoomTo(0.8 + x) } }
-        }
-        v.rect("l7", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("lang", ui.Box { h: px(68.0), gap: 8.0, align: .Center }) { v =>
-            setting(mut v, "s", s.t("Language"), s.t("The language of MusiQ"))
-            for l in [Lang.Russian, Lang.English] { pill(mut v, s.way(), l.key(), l.name(), "", s.lang == l, .Speak(l)) }
-        }
-        v.rect("l8", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("theme", ui.Box { h: px(68.0), gap: 6.0, align: .Center }) { v =>
-            setting(mut v, "s", s.t("App colour"), s.t("Of the buttons, the marks and the window"))
-            draw_themes(mut v, s)
-        }
-        v.rect("l8b", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("glass", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
-            setting(mut v, "s", s.t("Liquid glass"), s.t("Panes of dark glass over the melted cover of the song"))
-            v.row("sw", ui.Box { w: px(60.0), align: .Center }) { v => toggle(mut v, s.way(), "on", s.glass, .GlassOn) }
-        }
-        if !s.in_panel {
-            v.rect("l9", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-            v.row("tray", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
-                setting(mut v, "s", s.t("Close to the tray"), if s.to_tray { s.t("The cross hides the window, and the music goes on. Quit from the icon by the clock") } else { s.t("The cross closes MusiQ, and the music stops") })
-                v.row("sw", ui.Box { w: px(60.0), align: .Center }) { v => toggle(mut v, s.way(), "on", s.to_tray, .ToTray) }
+    }
+}
+const SETTINGS_GAP: f32 = 56.0
+
+/// What can be set, a line for each.
+fn settings_choices(mut v: ui.View<Msg>, s: State) {
+    v.row("who", ui.Box { h: px(68.0), align: .Center }) { v =>
+        match s.who {
+            .In { name } => {
+                setting(mut v, "s", "Spotify", "${s.with("Signed in as {}", name)}${if s.took_ms > 0 { s.with(". The last song began {} ms after it was asked for", "${s.took_ms}") } else { "" }}")
+                pill(mut v, s.way(), "b", s.t("Sign out"), "", false, .SignOut)
             }
-            v.rect("l10", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-            v.row("auto", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
-                setting(mut v, "s", s.t("Start with Windows"), s.t("MusiQ opens by itself when you sign in to Windows"))
-                v.row("sw", ui.Box { w: px(60.0), align: .Center }) { v => toggle(mut v, s.way(), "on", s.autostart, .Autostart) }
-            }
-            v.rect("l11", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-            v.row("small", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
-                setting(mut v, "s", s.t("Start in the tray"), if s.autostart { s.t("When Windows starts MusiQ, only the icon by the clock shows") } else { s.t("Works together with starting with Windows") })
-                v.row("sw", ui.Box { w: px(60.0), align: .Center }) { v => toggle(mut v, s.way(), "on", s.start_small, .StartSmall) }
-            }
-            v.rect("l6", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-            draw_solo_row(mut v, s)
-        }
-        v.rect("l4", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("eq", ui.Box { h: px(68.0), align: .Center }) { v =>
-            setting(mut v, "s", s.t("Equalizer"), if !s.eq_on { s.t("Off") } else if s.preset < 12 { s.preset_name(s.preset) } else { s.t("Your own curve") })
-            pill(mut v, s.way(), "b", s.t("Open"), "", false, .Equalizer)
-        }
-        v.rect("l1", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("files", ui.Box { h: px(68.0), align: .Center }) { v =>
-            setting(mut v, "s", s.t("Songs on this PC"), s.t("MusiQ looks in these folders, and in the folders inside them"))
-            pill(mut v, s.way(), "b", s.t("Add a folder"), "", false, .AddFolder)
-        }
-        for i in 0..s.folders.len() {
-            v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center }) { v =>
-                symbol(mut v, s.way(), "i", "folder.fill", 20.0, 13.0, 2, ink(s.hue(MARK)))
-                line(mut v, "t", s.folders[i], .Fill, type_of(14.5, REGULAR, 0xc9bfc1))
-                icon(mut v, s.way(), "x", "xmark", s.t("Remove the folder"), 28.0, 11.0, DIM, .DropFolder(i))
+            _ => {
+                setting(mut v, "s", "Spotify", s.t("Not signed in"))
+                pill(mut v, s.way(), "b", s.t("Sign in"), "", true, .SignIn)
             }
         }
-        v.rect("l5", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("kept", ui.Box { h: px(68.0), align: .Center }) { v =>
-            let mb = if s.kept is .Some(n) { s.with("{} MB now", s.count((n + 500_000) / 1_000_000)) } else { s.t("looking") }
-            setting(mut v, "s", s.t("Kept songs"), s.with("Songs you heard stay on this PC, up to {} MB: {2}", s.count(KEEP_SONGS / 1_000_000), mb))
-            pill(mut v, s.way(), "b", s.t("Clear"), "", false, .ClearSongs)
-        }
-        v.rect("l3", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        v.row("own", ui.Box { h: px(68.0), align: .Center }) { v =>
-            setting(mut v, "s", s.t("Your own visuals"), s.t("Files that end in .wgsl; they are read again as you save them"))
-            pill(mut v, s.way(), "b", s.t("Open the folder"), "", false, .OwnVisuals)
-        }
-        v.rect("l2", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
-        gap(mut v, "g1", 18.0)
-        line(mut v, "commands", s.t("Commands"), .Fill, type_of(16.5, HALF, TEXT))
-        line(mut v, "commands-about", s.with("A press does it. {} finds them from everywhere", s.key_here("⌘K")), .Fill, type_of(14.0, REGULAR, DIM))
-        gap(mut v, "g3", 8.0)
-        for h in commands(s) {
-            if h.msg is .Go(.Settings) { continue }
-            v.row(h.label, ui.Box { h: px(COMMAND_H), gap: 14.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.07)), pressed_bg: .Some(white(0.12)) }) }) { v =>
-                v.on_click(h.msg.clone())
-                symbol(mut v, s.way(), "i", h.symbol, 22.0, 14.0, 2, ink(DIM))
-                line(mut v, "t", s.t(h.label), .Fill, type_of(14.5, REGULAR, TEXT))
-                word(mut v, "k", h.keys, type_of(14.0, MEDIUM, DIM))
+    }
+    v.rect("l0", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    if !s.in_panel {
+        v.row("version", ui.Box { h: px(68.0), align: .Center }) { v =>
+            setting(mut v, "s", "MusiQ $VERSION", s.update_words())
+            match s.fresh {
+                .Looking | .Loading(_) | .Ready(_) => {}
+                .Newer(_) => pill(mut v, s.way(), "b", s.t("Update"), "", true, .Update)
+                _ => pill(mut v, s.way(), "b", s.t("Check"), "", false, .Update)
             }
         }
-        gap(mut v, "g4", 20.0)
-        line(mut v, "keys", s.t("Keys"), .Fill, type_of(16.5, HALF, TEXT))
-        gap(mut v, "g2", 8.0)
-        let keys = all_keys(s)
-        for i in 0..keys.len() {
-            v.row_at("key", i, ui.Box { h: px(30.0), gap: 16.0, align: .Center }) { v =>
-                line(mut v, "k", keys[i].0, px(130.0), type_of(14.5, HALF, TEXT))
-                line(mut v, "t", keys[i].1, .Fill, type_of(14.5, REGULAR, DIM))
-            }
+        v.rect("l13", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+        v.row("look", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
+            setting(mut v, "s", s.t("Look for updates by itself"), if s.look_out { s.t("At the start and every 6 hours, among the releases on GitHub") } else { s.t("Only when you press the button above") })
+            v.row("sw", ui.Box { w: px(60.0), align: .Center, justify: .End }) { v => toggle(mut v, s.way(), "on", s.look_out, .LookOut) }
+        }
+        v.rect("l12", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    }
+    v.row("size", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
+        setting(mut v, "s", s.t("Size"), if s.in_panel { s.t("How large everything is") } else { s.t("How large everything is. Ctrl + and Ctrl − do the same, Ctrl 0 is as it was") })
+        let z = s.zoom_held ?? s.zoom
+        v.text_box("n", "${std.f32.round(z * 100.0).to_u64()} %", px(56.0), px(20.0), v.style(ui.Style { color: .Some(ink(DIM)), font: ui.Font.aligned(14.0, DIGITS, .Right) }))
+        slider_held(mut v, s.way(), "z", s.t("Size"), z - 0.8, 150.0) { x, pulled => if pulled { .ZoomHold(0.8 + x) } else { .ZoomTo(0.8 + x) } }
+    }
+    v.rect("l7", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    v.row("lang", ui.Box { h: px(68.0), gap: 8.0, align: .Center }) { v =>
+        setting(mut v, "s", s.t("Language"), s.t("The language of MusiQ"))
+        for l in [Lang.Russian, Lang.English] { pill(mut v, s.way(), l.key(), l.name(), "", s.lang == l, .Speak(l)) }
+    }
+    v.rect("l8", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    v.row("theme", ui.Box { h: px(68.0), gap: 6.0, align: .Center }) { v =>
+        setting(mut v, "s", s.t("App colour"), s.t("Of the buttons, the marks and the window"))
+        draw_themes(mut v, s)
+    }
+    v.rect("l8b", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    v.row("glass", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
+        setting(mut v, "s", s.t("Liquid glass"), s.t("Panes of dark glass over the melted cover of the song"))
+        v.row("sw", ui.Box { w: px(60.0), align: .Center, justify: .End }) { v => toggle(mut v, s.way(), "on", s.glass, .GlassOn) }
+    }
+    if !s.in_panel {
+        v.rect("l9", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+        v.row("tray", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
+            setting(mut v, "s", s.t("Close to the tray"), if s.to_tray { s.t("The cross hides the window, and the music goes on. Quit from the icon by the clock") } else { s.t("The cross closes MusiQ, and the music stops") })
+            v.row("sw", ui.Box { w: px(60.0), align: .Center, justify: .End }) { v => toggle(mut v, s.way(), "on", s.to_tray, .ToTray) }
+        }
+        v.rect("l10", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+        v.row("auto", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
+            setting(mut v, "s", s.t("Start with Windows"), s.t("MusiQ opens by itself when you sign in to Windows"))
+            v.row("sw", ui.Box { w: px(60.0), align: .Center, justify: .End }) { v => toggle(mut v, s.way(), "on", s.autostart, .Autostart) }
+        }
+        v.rect("l11", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+        v.row("small", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
+            setting(mut v, "s", s.t("Start in the tray"), if s.autostart { s.t("When Windows starts MusiQ, only the icon by the clock shows") } else { s.t("Works together with starting with Windows") })
+            v.row("sw", ui.Box { w: px(60.0), align: .Center, justify: .End }) { v => toggle(mut v, s.way(), "on", s.start_small, .StartSmall) }
+        }
+        v.rect("l6", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+        draw_solo_row(mut v, s)
+    }
+    v.rect("l4", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    v.row("eq", ui.Box { h: px(68.0), align: .Center }) { v =>
+        setting(mut v, "s", s.t("Equalizer"), if !s.eq_on { s.t("Off") } else if s.preset < 12 { s.preset_name(s.preset) } else { s.t("Your own curve") })
+        pill(mut v, s.way(), "b", s.t("Open"), "", false, .Equalizer)
+    }
+    v.rect("l1", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    v.row("files", ui.Box { h: px(68.0), align: .Center }) { v =>
+        setting(mut v, "s", s.t("Songs on this PC"), s.t("MusiQ looks in these folders, and in the folders inside them"))
+        pill(mut v, s.way(), "b", s.t("Add a folder"), "", false, .AddFolder)
+    }
+    for i in 0..s.folders.len() {
+        v.row_ix(i, ui.Box { h: px(40.0), gap: 10.0, align: .Center }) { v =>
+            symbol(mut v, s.way(), "i", "folder.fill", 20.0, 13.0, 2, ink(s.hue(MARK)))
+            line(mut v, "t", s.folders[i], .Fill, type_of(14.5, REGULAR, 0xc9bfc1))
+            icon(mut v, s.way(), "x", "xmark", s.t("Remove the folder"), 28.0, 11.0, DIM, .DropFolder(i))
+        }
+    }
+    v.rect("l5", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    v.row("kept", ui.Box { h: px(68.0), align: .Center }) { v =>
+        let mb = if s.kept is .Some(n) { s.with("{} MB now", s.count((n + 500_000) / 1_000_000)) } else { s.t("looking") }
+        setting(mut v, "s", s.t("Kept songs"), s.with("Songs you heard stay on this PC, up to {} MB: {2}", s.count(KEEP_SONGS / 1_000_000), mb))
+        pill(mut v, s.way(), "b", s.t("Clear"), "", false, .ClearSongs)
+    }
+    v.rect("l3", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+    v.row("own", ui.Box { h: px(68.0), align: .Center }) { v =>
+        setting(mut v, "s", s.t("Your own visuals"), s.t("Files that end in .wgsl; they are read again as you save them"))
+        pill(mut v, s.way(), "b", s.t("Open the folder"), "", false, .OwnVisuals)
+    }
+    v.rect("l2", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(white(0.07)) }) })
+}
+
+/// The commands, each a button.
+fn settings_commands(mut v: ui.View<Msg>, s: State) {
+    line(mut v, "commands", s.t("Commands"), .Fill, type_of(16.5, HALF, TEXT))
+    line(mut v, "commands-about", s.with("A press does it. {} finds them from everywhere", s.key_here("⌘K")), .Fill, type_of(14.0, REGULAR, DIM))
+    gap(mut v, "g3", 8.0)
+    for h in commands(s) {
+        if h.msg is .Go(.Settings) { continue }
+        v.row(h.label, ui.Box { h: px(COMMAND_H), gap: 14.0, align: .Center, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { radius: 8.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(white(0.07)), pressed_bg: .Some(white(0.12)) }) }) { v =>
+            v.on_click(h.msg.clone())
+            symbol(mut v, s.way(), "i", h.symbol, 22.0, 14.0, 2, ink(DIM))
+            line(mut v, "t", s.t(h.label), .Fill, type_of(14.5, REGULAR, TEXT))
+            word(mut v, "k", h.keys, type_of(14.0, MEDIUM, DIM))
+        }
+    }
+}
+
+fn settings_keys(mut v: ui.View<Msg>, s: State) {
+    line(mut v, "keys", s.t("Keys"), .Fill, type_of(16.5, HALF, TEXT))
+    gap(mut v, "g2", 8.0)
+    let keys = all_keys(s)
+    for i in 0..keys.len() {
+        v.row_at("key", i, ui.Box { h: px(30.0), gap: 16.0, align: .Center }) { v =>
+            line(mut v, "k", keys[i].0, px(130.0), type_of(14.5, HALF, TEXT))
+            line(mut v, "t", keys[i].1, .Fill, type_of(14.5, REGULAR, DIM))
         }
     }
 }
