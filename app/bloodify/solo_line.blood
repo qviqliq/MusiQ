@@ -1,0 +1,192 @@
+/// What lies in Soloist's own queue. Nothing can be taken out of that again, and Spotify keeps it even when Soloist is
+/// started anew. This knows which song in it is wanted, and so what it means when Soloist tells of another one. When in
+/// doubt a song is over, and the next one is asked for by name: what is shown must be what is heard.
+namespace bloodify
+
+/// What Soloist's word about its song means for ours.
+@derive(Copy, Eq, Show)
+pub enum Turned {
+    /// The same song goes on.
+    Same
+    /// The one that was handed over has begun.
+    Next
+    /// One that nobody wants has begun, and the wanted one lies behind it.
+    Pass
+    /// Ours is over, and what plays now nobody chose.
+    Over
+}
+
+pub struct SoloLine {
+    /// All that lies there, the oldest first.
+    priv lies: Vec<str> = []
+    /// Whether Soloist itself has told what lies there since it started.
+    priv sure: bool = false
+    /// What was taken from there since the last song began, but for the wanted one.
+    priv gone: Vec<str> = []
+    /// The one we handed over, as long as it is wanted, and what Soloist calls it if that is something else.
+    priv wanted: str = ""
+    priv known_as: str = ""
+}
+
+pub fn SoloLine.is_handed(l: SoloLine) -> bool { !l.wanted.is_empty() }
+pub fn SoloLine.has(l: SoloLine, uri: str) -> bool { l.lies.contains(uri) }
+
+pub fn SoloLine.hand(mut l: SoloLine, uri: str) {
+    l.lies.push(uri.clone())
+    l.wanted = uri.clone()
+    l.known_as = ""
+}
+
+/// Another song was chosen, or it was not taken: what lies there stays, but is not wanted.
+pub fn SoloLine.unwant(mut l: SoloLine) {
+    l.wanted = ""
+    l.known_as = ""
+}
+
+/// Soloist ended: until it tells, nobody knows what Spotify has kept.
+pub fn SoloLine.doubt(mut l: SoloLine) {
+    l.unwant()
+    l.sure = false
+}
+
+/// Soloist tells what lies there.
+pub fn SoloLine.told(mut l: SoloLine, queued: Vec<str>) {
+    let fresh = queued.clone()
+    if l.is_handed() && !fresh.contains(l.wanted) {
+        // Not there yet, just taken out, or under the address of another edition.
+        if !fresh.is_empty() && !l.lies.contains(fresh[fresh.len() - 1]) && l.sure && l.known_as.is_empty() { l.known_as = fresh[fresh.len() - 1].clone() }
+        fresh.push(l.wanted.clone())
+    }
+    for u in l.lies { if !fresh.contains(u) { l.gone.push(u.clone()) } }
+    l.lies = fresh
+    l.sure = true
+}
+
+/// `now` plays, and `real` did before; `uri` is the address we asked for it by. `again`: it has begun from its top once
+/// more. `next` is what should follow now, which may have changed since it was handed over.
+pub fn SoloLine.turned(mut l: SoloLine, now: str, real: str, uri: str, again: bool, next: str) -> Turned {
+    let lay = l.lies.contains(now)
+    if now.is_empty() || now == real && !(again && lay) { return .Same }
+    let left = lay || l.gone.contains(now)
+    // The song that was asked for comes late, after another one was taken for it.
+    if now == uri && now != real && !left { return .Same }
+    let good = l.is_handed() && l.wanted == next
+    // Another edition under an address never heard of: only if nothing else can have begun.
+    let only = l.sure && l.lies.len() == 1 && l.gone.is_empty() && !left
+    let it = now == l.wanted || now == l.known_as || only
+    if l.lies.find_index({ x => x == now }) is .Some(at) { for _ in 0..at + 1 { let _ = l.lies.remove(0) ?? "" } }
+    l.gone = []
+    if good && !it && left { return .Pass }
+    if it && !lay && l.lies.len() > 0 && l.lies[l.lies.len() - 1] == l.wanted { let _ = l.lies.pop() ?? "" }
+    l.unwant()
+    if good && it { .Next } else { .Over }
+}
+
+test "the song that was handed over is followed" {
+    let l = SoloLine {}
+    l.hand("b")
+    assert l.turned("a", "a", "a", false, "b") == .Same
+    assert l.turned("b", "a", "a", false, "b") == .Next
+    assert !l.is_handed() && !l.has("b")
+    assert l.turned("b", "b", "b", false, "c") == .Same
+}
+
+test "one that nobody wants any more is passed over once, however often Soloist tells of it" {
+    let l = SoloLine {}
+    l.hand("b")
+    // The person chose x while b lay there already.
+    l.unwant()
+    l.hand("y")
+    assert l.turned("b", "x", "x", false, "y") == .Pass
+    assert l.turned("b", "b", "x", false, "y") == .Same
+    assert l.turned("y", "b", "x", false, "y") == .Next
+    l.hand("z")
+    assert l.turned("y", "y", "y", false, "z") == .Same
+    assert l.turned("z", "y", "y", false, "z") == .Next
+}
+
+test "what Spotify kept from before does not put the window ahead" {
+    let l = SoloLine {}
+    // Nobody has told of them yet: then the right song is asked for by name.
+    l.hand("y")
+    assert l.turned("old1", "x", "x", false, "y") == .Over
+    // Soloist has told.
+    l = SoloLine {}
+    l.told(["old1", "old2"])
+    l.hand("y")
+    l.told(["old1", "old2", "y"])
+    // It tells of the queue before it tells of the song, or after.
+    l.told(["old2", "y"])
+    assert l.turned("old1", "x", "x", false, "y") == .Pass
+    assert l.turned("old2", "old1", "x", false, "y") == .Pass
+    l.told(["y"])
+    l.told([])
+    assert l.turned("y", "old2", "x", false, "y") == .Next
+}
+
+test "the queue survives a new start of Soloist" {
+    let l = SoloLine {}
+    l.told([])
+    l.hand("b")
+    l.doubt()
+    l.hand("y")
+    assert l.turned("b", "x", "x", false, "y") == .Pass
+    assert l.turned("other", "b", "x", false, "y") == .Over
+}
+
+test "another edition of a song is followed only when it can be nothing else" {
+    let l = SoloLine {}
+    l.told([])
+    l.hand("y")
+    assert l.turned("y2", "x", "x", false, "y") == .Next
+    assert !l.has("y")
+    // Soloist names it in its queue.
+    l.told(["old"])
+    l.hand("z")
+    l.told(["old", "z2"])
+    assert l.turned("old", "y2", "y", false, "z") == .Pass
+    assert l.turned("z2", "old", "y", false, "z") == .Next
+    // With an old one there it could be that one.
+    l = SoloLine {}
+    l.told(["old"])
+    l.hand("y")
+    assert l.turned("who", "x", "x", false, "y") == .Over
+}
+
+test "what nobody chose ends the song" {
+    let l = SoloLine {}
+    l.told([])
+    assert l.turned("radio", "a", "a", false, "b") == .Over
+    l.hand("b")
+    // The queue was changed after b was handed over.
+    assert l.turned("b", "a", "a", false, "c") == .Over
+    assert l.turned("b", "b", "a", false, "c") == .Same
+    // It was not taken.
+    l.hand("c")
+    l.unwant()
+    assert l.turned("radio", "b", "b", false, "c") == .Over
+}
+
+test "the same song twice is followed when it begins again" {
+    let l = SoloLine {}
+    l.hand("a")
+    assert l.turned("a", "a", "a", false, "a") == .Same
+    assert l.turned("a", "a", "a", true, "a") == .Next
+    assert l.turned("a", "a", "a", true, "b") == .Same
+}
+
+test "the song that plays is passed over when it lies there once more" {
+    let l = SoloLine {}
+    l.told(["old", "x"])
+    l.hand("y")
+    l.told(["x", "y"])
+    assert l.turned("old", "x", "x", false, "y") == .Pass
+    l.told(["y"])
+    assert l.turned("x", "old", "x", false, "y") == .Pass
+    assert l.turned("y", "x", "x", false, "y") == .Next
+}
+
+test "the song that was asked for may come late" {
+    let l = SoloLine {}
+    assert l.turned("b", "a", "b", false, "c") == .Same
+}

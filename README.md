@@ -10,11 +10,11 @@ MusiQ plays your Spotify library and the songs on your PC, and turns into a full
 
 ## Install
 
-1. Download `MusiQ-Setup-1.3.1.exe` from [Releases](../../releases/latest) and run it.
+1. Download `MusiQ-Setup-1.3.2.exe` from [Releases](../../releases/latest) and run it.
 2. Choose the folder, and whether you want a shortcut in the Start menu, on the desktop, or both.
 3. Open MusiQ and sign in. That happens in your browser, on Spotify's own page.
 
-The installer is not signed, so Windows may show "Windows protected your PC". If you trust the download, click **More info**, then **Run anyway**. No administrator rights are needed. To check the file, compare the output of `Get-FileHash MusiQ-Setup-1.3.1.exe` with the `.sha256` file beside it.
+The installer is not signed, so Windows may show "Windows protected your PC". If you trust the download, click **More info**, then **Run anyway**. No administrator rights are needed. To check the file, compare the output of `Get-FileHash MusiQ-Setup-1.3.2.exe` with the `.sha256` file beside it.
 
 MusiQ looks for a newer version on GitHub when it starts and every 6 hours. When there is one it says so, and **Settings › Update** fetches and installs it. Nothing is installed without your click, and the looking can be turned off there. Version 1.1.0 and older have no such button: install this one over them by hand.
 
@@ -97,7 +97,7 @@ You need [Blood](https://blood-lang.org) 0.0.26, LLVM's `clang` and `llvm-rc`, a
 
 ```powershell
 app\bloodify\build.ps1          # makes out\MusiQ
-app\bloodify\setup\build.ps1    # packs it into out\release\MusiQ-Setup-1.3.1.exe
+app\bloodify\setup\build.ps1    # packs it into out\release\MusiQ-Setup-1.3.2.exe
 blood test app/bloodify         # the tests
 ```
 

@@ -448,6 +448,11 @@ priv fn talk(mut s: Soloist) needs { World } {
         librespot.Web.hang_up(s.line)
         s.line = 0
     } }
+    // It names the new song before it tells of its place: until then that is the top, not where the old one was.
+    if s.now.uri != was.uri && s.now.since_ms == was.since_ms {
+        s.now.at_ms = 0
+        s.now.since_ms = std.time.wall_ns() / 1_000_000
+    }
     if s.now != was {
         if s.now.uri != was.uri || s.now.status != was.status || s.now.active != was.active || s.now.context != was.context {
             log(s, "now ${s.now.status}, ${if s.now.uri.is_empty() { "no song" } else if s.now.uri == was.uri { "the same song" } else { "another song" }} of ${kind_of(s.now.context)}, active ${s.now.active}, quality ${s.now.quality}")

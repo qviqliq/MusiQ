@@ -50,11 +50,13 @@ priv linear struct Solo {
     sought_at: u64 = 0
     sought_from: u64 = 0
     before: str = ""
-    /// What comes next, and whether it lies in Soloist's queue already. Nothing can be taken out of that again: what is in it
-    /// but no longer wanted is passed over.
+    /// Songs that were asked for and given up before they began: Soloist may still tell of them.
+    dropped: Vec<str>
+    /// What comes next, and what lies in Soloist's queue already.
     next: Option<(u64, str)>
-    queued: str = ""
-    stale: Vec<str>
+    line: SoloLine
+    /// When it was last told to pass over a song that nobody wants, 0 when it has.
+    passed_at: u64 = 0
     nth: u64 = 0
     turn: u64 = 1_000_000_000_000
 }
@@ -146,6 +148,7 @@ priv fn Solo.arrive(mut p: Solo) needs { SoloWorld } {
 priv fn Solo.play(mut p: Solo) needs { SoloWorld } {
     p.begun = false
     p.sought = .None
+    p.passed_at = 0
     p.asked = std.sys.Clock.now()
     p.before = p.s.now().uri
     if p.s.state() is .Off { p.s.start() }
@@ -155,14 +158,14 @@ priv fn Solo.play(mut p: Solo) needs { SoloWorld } {
 priv fn Solo.obey(mut p: Solo, o: Order) needs { SoloWorld } {
     match o {
         .Play { ticket, uri, from_ms, paused } => {
+            if !p.begun && !p.uri.is_empty() && p.uri != uri { p.dropped.push(p.uri.clone()) }
             p.ticket = ticket
             p.uri = uri.clone()
             p.from_ms = from_ms
             p.on = !paused
             p.thin = false
             p.next = .None
-            if !p.queued.is_empty() { p.stale.push(p.queued.clone()) }
-            p.queued = ""
+            p.line.unwant()
             if p.speaker is .Some(x) { x.resume() }
             p.play()
         }
@@ -202,35 +205,42 @@ priv fn Solo.obey(mut p: Solo, o: Order) needs { SoloWorld } {
 priv fn Solo.heard_of(mut p: Solo, n: soloist.Now, told: std.sync.Channel<Told>) needs { SoloWorld } {
     if p.uri.is_empty() || !(p.s.state() is .Ready { .. }) { return }
     if !p.begun {
-        if !(n.status is .Playing) || (n.uri != p.uri && n.uri == p.before) { return }
+        if !(n.status is .Playing) || (n.uri != p.uri && (n.uri == p.before || p.dropped.contains(n.uri) || p.line.has(n.uri))) { return }
         p.begun = true
+        p.dropped = []
         p.real = n.uri.clone()
         if p.from_ms > 0 { p.seek(p.from_ms) }
         if !p.on { p.s.pause() }
         let _ = told.try_send(.Started { ticket: p.ticket, ms: (std.sys.Clock.now() - p.asked) / 1_000_000 })
         return
     }
-    if !n.uri.is_empty() && n.uri != p.real {
-        if p.stale.find_index({ x => x == n.uri }) is .Some(i) {
-            let _ = p.stale.remove(i) ?? ""
-            p.s.next()
-            return
-        }
-        if p.next is .Some((ticket, uri)) && uri == p.queued {
-            p.ticket = ticket
-            p.uri = uri.clone()
-            p.real = n.uri.clone()
+    // From its end back to its top, and not because we sent it there.
+    let again = (p.sought is .None) && n.ms > 0 && p.from_ms + HAND_OVER > n.ms && n.at_ms + HAND_OVER < p.from_ms
+    let turned = p.line.turned(n.uri, p.real, p.uri, again, if p.next is .Some((_, uri)) { uri.clone() } else { "" })
+    if !n.uri.is_empty() { p.real = n.uri.clone() }
+    match turned {
+        .Same => if p.passed_at != 0 { return }
+        .Next => {
+            if p.next is .Some((ticket, uri)) {
+                p.ticket = ticket
+                p.uri = uri.clone()
+            }
             p.from_ms = 0
             p.sought = .None
             p.next = .None
-            p.queued = ""
+            p.passed_at = 0
             let _ = told.try_send(.Followed(p.ticket))
-        } else {
-            // It went on by itself, to something nobody chose.
-            p.queued = ""
-            p.over(told)
+            return
         }
-        return
+        .Pass => {
+            p.passed_at = std.sys.Clock.now()
+            p.s.next()
+            return
+        }
+        .Over => {
+            p.over(told)
+            return
+        }
     }
     if n.status is .Idle && p.on {
         p.over(told)
@@ -257,6 +267,8 @@ priv fn Solo.heard_of(mut p: Solo, n: soloist.Now, told: std.sync.Channel<Told>)
 priv fn Solo.over(mut p: Solo, told: std.sync.Channel<Told>) needs { SoloWorld } {
     p.begun = false
     p.uri = ""
+    p.passed_at = 0
+    p.line.unwant()
     p.s.pause()
     let _ = told.try_send(.Ended(p.ticket))
 }
@@ -274,26 +286,31 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
                         // The order and the end of a list are ours to say.
                         p.s.shuffle(false)
                         p.s.repeat(.Off)
+                        p.s.ask_queue()
                         p.level()
                     }
                     .Failed(t) => if p.ticket != 0 && p.on { let _ = told.try_send(.Failed { ticket: p.ticket, why: t.message(), passing: true, refused: .No }) }
                     .Again { .. } => if p.begun {
                         // It fell over: the song goes on where it was.
-                        p.stale = []
-                        p.queued = ""
+                        p.line.doubt()
                         if p.on { p.play() } else { p.begun = false }
                     }
                     .Resting => {
                         p.begun = false
-                        p.stale = []
-                        p.queued = ""
+                        p.line.doubt()
                     }
                     _ => {}
                 }
             }
             .Now(n) => p.heard_of(n, told)
+            .Refused(_) if p.begun => {
+                // Perhaps the song it was handed: then the next one is asked for by name when this one is over.
+                p.line.unwant()
+                p.next = .None
+            }
             .Refused(why) => if !p.begun && !p.uri.is_empty() && p.on { let _ = told.try_send(.Failed { ticket: p.ticket, why: why.clone(), passing: true, refused: .No }) }
-            .Queue(_) | .Missed(_) => {}
+            .Queue(q) => p.line.told([x.uri.clone() for x in q if x.queued])
+            .Missed(_) => {}
         }
     }
     if p.s.is_debug() && std.sys.Clock.now() - p.told_at > 1_000_000_000 {
@@ -319,8 +336,14 @@ priv fn Solo.look(mut p: Solo, news: std.sync.Channel<News>, told: std.sync.Chan
     if p.begun && p.on {
         p.from_ms = p.place()
         let n = p.s.now()
-        if p.queued.is_empty() && p.next is .Some((_, uri)) && n.ms > 0 && p.from_ms + HAND_OVER > n.ms {
-            p.queued = uri.clone()
+        if p.passed_at != 0 {
+            // It didn't hear, or the same song lay there twice.
+            if std.sys.Clock.now() - p.passed_at > 3_000_000_000 {
+                p.passed_at = std.sys.Clock.now()
+                p.s.next()
+            }
+        } else if !p.line.is_handed() && p.next is .Some((_, uri)) && n.ms > 0 && p.from_ms + HAND_OVER > n.ms {
+            p.line.hand(uri)
             p.s.queue(uri)
         }
     }
@@ -365,7 +388,7 @@ priv fn Solo.end(move p: Solo) needs { SoloWorld } {
 
 /// The thread. `silent` never touches the Mac's sound.
 pub fn solo_on(silent: bool, config: soloist.Config, inbox: std.sync.Channel<ToSolo>, news: std.sync.Channel<News>, told: std.sync.Channel<Told>, now: std.sync.Mutex<Now>, ring: std.sync.Mutex<Ring>, wake: () -> ()) needs { SoloWorld } {
-    let p = Solo { s: soloist.Soloist.new(config.clone()), check: .None, tap: .None, speaker: .None, eq: sound.Eq.new(), hears: .Unknown, block: [], next: .None, stale: [], sought: .None }
+    let p = Solo { s: soloist.Soloist.new(config.clone()), check: .None, tap: .None, speaker: .None, eq: sound.Eq.new(), hears: .Unknown, block: [], next: .None, dropped: [], line: SoloLine {}, sought: .None }
     defer Solo.end(move p)
     loop {
         let nap = if p.tap is .Some(_) { 20 } else if p.hears is .Asking { 50 } else { p.s.wait_ms() }
