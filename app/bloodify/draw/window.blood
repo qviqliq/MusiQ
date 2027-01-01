@@ -144,6 +144,26 @@ fn draw_welcome(mut v: ui.View<Msg>, look: Look, s: State) {
 
 fn ch(c: u8) -> ui.KeyIn { .Char { ch: c.to_u32() } }
 
+/// The Cyrillic letters on the key that writes `c` in English, as Russian, Ukrainian and Belarusian keyboards have them.
+fn cyrillic(c: u8) -> Vec<u32> {
+    match c {
+        'q' => [0x439], 'e' => [0x443], 'r' => [0x43a], 'o' => [0x449, 0x45e], 'p' => [0x437], '[' => [0x445], ']' => [0x44a, 0x457],
+        'a' => [0x444], 's' => [0x44b, 0x456], 'l' => [0x434],
+        'v' => [0x43c], 'n' => [0x442], 'm' => [0x44c], ',' => [0x431], _ => [],
+    }
+}
+
+/// A key by its place: the window tells what it writes, and that is another letter in Cyrillic and a large one with Caps Lock.
+/// With ⌘ the window tells the English letter by itself, but not for the signs beside them.
+fn letter(mut v: ui.View<Msg>, c: u8, mods: ui.Mods, move msg: Msg) {
+    for r in cyrillic(c) {
+        v.key(.Char { ch: r }, mods, msg.clone())
+        if r >= 0x430 && r < 0x450 { v.key(.Char { ch: r - 0x20 }, mods, msg.clone()) } else if r >= 0x450 { v.key(.Char { ch: r - 0x50 }, mods, msg.clone()) }
+    }
+    if c >= 'a' && c <= 'z' { v.key(ch(c - 32), mods, msg.clone()) }
+    v.key(ch(c), mods, msg)
+}
+
 /// Every key. Those without ⌘ rest while a field is written in: it takes them first.
 fn keys(mut v: ui.View<Msg>, s: State) {
     let none = ui.Mods {}
@@ -162,8 +182,11 @@ fn keys(mut v: ui.View<Msg>, s: State) {
         // ? is ⇧/ on most keyboards, and a key of its own with ⇧ on others.
         v.key(ch('?'), ui.Mods { shift: true }, .AllKeys)
         v.key(ch('/'), ui.Mods { shift: true }, .AllKeys)
+        // The same key where the keyboard writes Russian.
+        v.key(ch(','), ui.Mods { shift: true }, .AllKeys)
         v.key(ch('?'), none, .AllKeys)
         v.key(ch('/'), cmd, .AllKeys)
+        v.key(ch('.'), cmd, .AllKeys)
     }
     if s.palette is .Some(_) || s.dialog is .Some(_) || s.adder is .Some(_) { return }
     v.key(.Space, none, .Toggle)
@@ -173,28 +196,28 @@ fn keys(mut v: ui.View<Msg>, s: State) {
     v.key(.Right, none, .SeekBy(5))
     v.key(.Up, cmd, .VolumeBy(LOUDER))
     v.key(.Down, cmd, .VolumeBy(0.0 - LOUDER))
-    v.key(ch('v'), none, .Stage(!s.stage))
-    v.key(ch('l'), none, if s.stage { .StageWords } else { .Show(.Lyrics) })
-    v.key(ch('q'), none, .Show(.Queue))
-    v.key(ch('e'), none, .Equalizer)
-    if !s.stage { v.key(ch('p'), none, .Show(.Now)) }
-    v.key(ch('s'), none, .Shuffle)
-    v.key(ch('r'), none, .Repeat)
-    v.key(ch('m'), none, .Mute)
-    v.key(ch('a'), none, .AdderNow)
+    letter(mut v, 'v', none, .Stage(!s.stage))
+    letter(mut v, 'l', none, if s.stage { .StageWords } else { .Show(.Lyrics) })
+    letter(mut v, 'q', none, .Show(.Queue))
+    letter(mut v, 'e', none, .Equalizer)
+    if !s.stage { letter(mut v, 'p', none, .Show(.Now)) }
+    letter(mut v, 's', none, .Shuffle)
+    letter(mut v, 'r', none, .Repeat)
+    letter(mut v, 'm', none, .Mute)
+    letter(mut v, 'a', none, .AdderNow)
     v.key(ch('f'), ui.Mods { cmd: true, ctrl: true }, .Fullscreen)
     if s.stage {
-        v.key(ch('n'), none, .NextLook(true))
-        v.key(ch('o'), none, .StageSettings)
+        letter(mut v, 'n', none, .NextLook(true))
+        letter(mut v, 'o', none, .StageSettings)
         return
     }
     v.key(ch('f'), cmd, .FilterOpen)
     v.key(ch('/'), none, .Go(.Search))
     v.key(ch('l'), cmd, .Go(.Search))
     v.key(ch('n'), cmd, .NewList)
-    v.key(ch(','), cmd, .Go(.Settings))
-    v.key(ch('['), cmd, .Back)
-    v.key(ch(']'), cmd, .Ahead)
+    letter(mut v, ',', cmd, .Go(.Settings))
+    letter(mut v, '[', cmd, .Back)
+    letter(mut v, ']', cmd, .Ahead)
     v.key(ch('1'), cmd, .Go(.Home))
     v.key(ch('2'), cmd, .Go(.Search))
     v.key(ch('3'), cmd, .Go(.List(LIKED)))

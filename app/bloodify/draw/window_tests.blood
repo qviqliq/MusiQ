@@ -820,3 +820,26 @@ test "MusiQ looks for a newer version by itself, and only speaks when there is o
     again.restore(Saved {})
     assert again.look_out
 }
+
+test "the keys work where the keyboard writes Russian, and with Caps Lock" {
+    let look = a_look()
+    defer look.close()
+    let r = rig(look)
+    // v: as it is, large, and the same key in Russian, small and large.
+    for c in [118u32, 86, 0x43c, 0x41c] {
+        let before = r.s.stage
+        r.turn(look, .Key { key: .Char { ch: c } })
+        assert r.s.stage != before
+    }
+    let mixed = r.s.queue.shuffle
+    r.turn(look, .Key { key: .Char { ch: 0x44b } })
+    assert r.s.queue.shuffle != mixed
+    r.turn(look, .Key { key: .Char { ch: 0x431 }, mods: ui.Mods { cmd: true } })
+    assert r.s.place is .Settings
+    r.turn(look, .Key { key: .Char { ch: 107 }, mods: ui.Mods { cmd: true } })
+    assert r.s.palette is .Some(_)
+    // Written in a field it stays a letter.
+    r.turn(look, .Key { key: .Char { ch: 0x43c } })
+    assert !r.s.stage
+    if r.s.palette is .Some(p) { assert p.text == "м" }
+}
