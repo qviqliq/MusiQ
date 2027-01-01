@@ -1,5 +1,5 @@
 /// Liquid glass. Behind the whole window lies the cover of the song, melted into soft light (`melt`, made by a worker: the
-/// toolkit does not blur on Windows). Over it float panes of dark glass that let a part of that light through, with an edge
+/// toolkit does not blur on Windows). Over it float panes of glass in the theme's colour that let a part of that light through, with an edge
 /// that catches it. A melted picture is never brighter than GROUND_LIGHT, so what is written on a pane stays readable.
 namespace bloodify
 
@@ -7,7 +7,7 @@ namespace bloodify
 pub fn State.is_glass(s: State) -> bool { s.tones.len() == 3 }
 /// How far the panes stand from each other; 0 without glass. They reach to the window's own edge and into its corners. The parts of the window keep their
 /// places, so a press finds the same things: a pane only takes its margins out of its part's own.
-pub fn State.edge(s: State) -> f32 { if s.is_glass() { 8.0 } else { SKINS[s.skin_now()].edge } }
+pub fn State.edge(s: State) -> f32 { let e = SKINS[s.skin_now()].edge; if s.is_glass() && e == 0.0 { 8.0 } else { e } }
 /// The same at the right of the page: nothing when the page ends where the window does.
 pub fn State.edge_right(s: State) -> f32 { if s.right_w() > 0.0 { s.edge() } else { 0.0 } }
 
@@ -18,14 +18,14 @@ fn State.main_round(s: State) -> ui.CornerRadii {
     ui.CornerRadii.new(0.0, 0.0, if s.edge_right() > 0.0 { r } else { 0.0 }, r)
 }
 fn State.right_round(s: State) -> ui.CornerRadii { ui.CornerRadii.new(0.0, 0.0, 0.0, s.pane_round()) }
-fn State.pane_round(s: State) -> f32 { if s.is_glass() { PANE_ROUND } else { SKINS[s.skin_now()].round } }
+fn State.pane_round(s: State) -> f32 { let r = SKINS[s.skin_now()].round; if s.is_glass() && r == 0.0 { PANE_ROUND } else { r } }
 
 /// The three colours of the light, from the cover of the song that plays; none without glass.
 pub fn Look.tones(look: Look, s: State) -> Vec<u32> {
     if !s.glass { return [] }
     let out: Vec<u32> = []
     for t in look.covers.tokens(s.light_from()) { if t.name != "--cover-dark" && out.len() < 3 && t.value.starts_with("#") { out.push(rgb_of(t.value)) } }
-    if out.len() == 3 { out } else { spots(THEMES[s.theme].main) }
+    if out.len() == 3 { out } else { spots(s.own_light()) }
 }
 fn State.light_from(s: State) -> str { if s.song_now() is .Some(n) { first_of(n.cover) } else { "" } }
 
@@ -34,8 +34,9 @@ fn rgb_of(hex: str) -> u32 { (std.num.parse_u64_radix(hex[1..hex.len()], 16) ?? 
 fn part(rgb: u32, at: u32) -> f32 { ((rgb >> at) & 255).to_f32() / 255.0 }
 fn to8(x: f32) -> u32 { (std.f32.clamp(x, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
 
-/// A colour, and one to each side of it: the light when there is no cover.
+/// A colour, and one to each side of it: the light when there is no cover. A theme's own has its other colour beside it.
 fn spots(rgb: u32) -> Vec<u32> {
+    for i in VINYL..SKINS_SHOWN { if rgb == SKINS[i].main { return [rgb, SKINS[i].last, mixed_rgb(rgb, SKINS[i].last, 0.5)] } }
     let (r, g, b) = (rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255)
     [rgb, (r + b) / 2 * 65536 + g / 2 * 256 + (b + r) / 2, r / 3 * 65536 + (g + b) / 3 * 256 + (b * 2 + r) / 3]
 }
@@ -47,6 +48,18 @@ const PANE_DARK: f32 = 0.81
 const WORDS_LIGHT: f32 = 0.405
 /// The most light behind words on a pane, with its sheen.
 const PANE_LIGHT: f32 = 0.0475
+/// In the light theme: how much a white pane swallows, and how bright words are at most on it.
+const PANE_WHITE: f32 = 0.84
+const WORDS_DARK: f32 = 0.12
+
+/// How much of the light a pane of a theme swallows: as much as leaves PANE_LIGHT of it.
+fn pane_dark(skin: u64) -> f32 {
+    if skin == 0 { return PANE_DARK }
+    if skin == PAPER { return PANE_WHITE }
+    // The player under white panes stays nearly black.
+    if skin == PAPER_BAR { return 0.93 }
+    (GROUND_LIGHT - PANE_LIGHT) / (GROUND_LIGHT - light_of(SKINS[skin].pane))
+}
 
 /// Pixels a melted picture has on a side. It is stretched over the window: there is nothing sharp in it.
 const MELT: u32 = 160
@@ -134,13 +147,22 @@ fn mixed(tones: Vec<u32>, x: f32, y: f32) -> [f32; 3] {
     [sum[0] / all, sum[1] / all, sum[2] / all]
 }
 
+/// `top` laid `a` thick over `under`, blended as light, as the window does it.
+fn behind_rgb(under: u32, top: u32, a: f32) -> u32 {
+    let out: u32 = 0
+    for at in [16u32, 8, 0] { out = out * 256 + to8(std.f32.pow(std.f32.pow(part(under, at), 2.2) * (1.0 - a) + std.f32.pow(part(top, at), 2.2) * a, 1.0 / 2.2)) }
+    out
+}
+
 /// The light at a place, both 0 to 1 over the window, as one colour that nothing shows through: for what floats over words.
 fn State.light_rgb(s: State, x: f32, y: f32) -> u32 {
     let c = mixed(s.tones, x, y)
     let bright = light_of(to8(c[0]) * 65536 + to8(c[1]) * 256 + to8(c[2]))
-    let most = PANE_LIGHT * 0.7
+    let skin = s.skin_now()
+    let most = if skin > 0 { GROUND_LIGHT * 0.7 } else { PANE_LIGHT * 0.7 }
     let k = if bright > most { std.f32.pow(most / bright, 1.0 / 2.2) } else { 1.0 }
-    to8(c[0] * k) * 65536 + to8(c[1] * k) * 256 + to8(c[2] * k)
+    let here = to8(c[0] * k) * 65536 + to8(c[1] * k) * 256 + to8(c[2] * k)
+    if skin > 0 { behind_rgb(here, SKINS[skin].pane, pane_dark(skin)) } else { here }
 }
 fn State.light_in(s: State, x: f32, y: f32) -> ui.Color { ink(s.light_rgb(x / std.f32.max(s.w, 1.0), y / std.f32.max(s.h, 1.0))) }
 
@@ -179,15 +201,19 @@ fn draw_ground(mut v: ui.View<Msg>, look: Look, s: State) {
     let rounds = s.rounds()
     v.stack("ground", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(s.light_in(s.w * 0.5, s.h * 0.5)) }) }) { v =>
         v.decorative()
-        let light = look.covers.melted(s.light_from(), THEMES[s.theme].main)
+        let light = look.covers.melted(s.light_from(), s.own_light())
         if !light.is_none() { v.image("light", ui.Size { w: s.w, h: s.h }, light) }
+        // Between white panes the light is as pale as they let it be, or it would be dark lines.
+        if s.way().light() { v.rect("pale", ui.Box { h: px(s.h - BAR_H), style: v.style(ui.Style { bg: .Some(ink(0xfffffd, 0.5)) }) }) }
         for i in 0..4u64 {
             let (x, y, w, h) = panes[i]
             if w <= 0.0 { continue }
+            let skin = if i == 3 { s.bar().skin } else { s.skin_now() }
+            let clear = skin == PAPER
             v.col_ix(i, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { v =>
-                v.stack("pane", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radii: .Some(rounds[i]), squircle: true, bg: .Some(ink(0x000000, PANE_DARK)) }) }) { v =>
+                v.stack("pane", ui.Box { w: px(w), h: px(h), style: v.style(ui.Style { radii: .Some(rounds[i]), squircle: true, bg: .Some(ink(SKINS[skin].pane, pane_dark(skin))) }) }) { v =>
                     v.rect("sheen", ui.Box { h: px(std.f32.min(h, 220.0)), style: v.style(ui.Style { radii: .Some(rounds[i]), squircle: true, gradient: .Some(ui.Gradient { from: white(0.05), to: white(0.0), vertical: true }) }) })
-                    v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { radii: .Some(rounds[i]), squircle: true, border_w: 1.0, border: .Some(white(0.14)) }) })
+                    v.rect("rim", ui.Box { h: .Fill, style: v.style(ui.Style { radii: .Some(rounds[i]), squircle: true, border_w: 1.0, border: .Some(white(if clear { 0.7 } else { 0.14 })) }) })
                 }
             }
         }

@@ -176,7 +176,7 @@ fn settings_choices(mut v: ui.View<Msg>, s: State) {
     }
     v.rect("l8", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(s.white(0.07)) }) })
     v.col("skin", ui.Box { h: px(SKIN_ROW) }) { v =>
-        v.row("r", ui.Box { h: px(68.0), align: .Center }) { v => setting(mut v, s.way(), "s", s.t("Theme"), if s.glass { s.t("Liquid glass lies over the theme now: choosing one turns it off") } else { s.t("The colours, the ground and the forms of the whole window") }) }
+        v.row("r", ui.Box { h: px(68.0), align: .Center }) { v => setting(mut v, s.way(), "s", s.t("Theme"), s.t("The colours, the ground and the forms of the whole window")) }
         draw_skins(mut v, s)
     }
     v.rect("l8c", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(s.white(0.07)) }) })
@@ -186,7 +186,7 @@ fn settings_choices(mut v: ui.View<Msg>, s: State) {
     }
     v.rect("l8b", ui.Box { h: px(1.0), style: v.style(ui.Style { bg: .Some(s.white(0.07)) }) })
     v.row("glass", ui.Box { h: px(68.0), gap: 14.0, align: .Center }) { v =>
-        setting(mut v, s.way(), "s", s.t("Liquid glass"), s.t("Panes of dark glass over the melted cover of the song"))
+        setting(mut v, s.way(), "s", s.t("Liquid glass"), s.t("Panes of glass in the colours of the theme over the melted cover of the song"))
         v.row("sw", ui.Box { w: px(60.0), align: .Center, justify: .End }) { v => toggle(mut v, s.way(), "on", s.glass, .GlassOn) }
     }
     if !s.in_panel {

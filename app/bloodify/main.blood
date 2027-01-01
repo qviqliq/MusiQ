@@ -228,7 +228,7 @@ priv fn window_loop(
         look.skin = s.skin_now()
         if dressed && !bare && themed != .Some(s.theme + s.skin * 100) {
             themed = .Some(s.theme + s.skin * 100)
-            let way = Way { skin: if s.glass { 0 } else if s.skin == PAPER { PAPER_BAR } else { s.skin }, ..s.way() }
+            let way = Way { skin: if s.skin == PAPER { PAPER_BAR } else { s.skin }, ..s.way() }
             MacWindow.colours([way.hue(BLOOD), way.hue(BRIGHT), way.hue(0x3a1a21), way.hue(0x120c0e), way.hue(0x4a1520), way.hue(0x2a1318), way.hue(0x5a1c28), way.hue(0x1d1416)])
         }
         look.covers.scale = s.scale * s.zoom

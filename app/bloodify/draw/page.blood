@@ -38,12 +38,12 @@ fn draw_main(mut v: ui.View<Msg>, look: Look, s: State) {
         let far = std.f32.clamp(1.0 - off / 520.0, 0.0, 1.0)
         if glass {
             // Only as much of it as leaves the words readable.
-            let k = std.f32.min(PANE_LIGHT / std.f32.max(light.r * 0.2126 + light.g * 0.7152 + light.b * 0.0722, 0.001), 1.0)
+            let k = std.f32.min((if way.light() { GROUND_LIGHT } else { PANE_LIGHT }) / std.f32.max(light.r * 0.2126 + light.g * 0.7152 + light.b * 0.0722, 0.001), 1.0)
             let list = s.place is .List(_)
             // Without a cover of its own the page is lit by the theme: Vinyl by a lamp, the polar night by what lies behind it.
-            let lamp = way.skin == VINYL && !list
+            let lamp = way.skin == VINYL && !list && !way.glass
             let light = if lamp { ink(if way.own() { 0x4a3018 } else { turned(0x4a3018, way.hue(BLOOD)) }) } else { ui.Color { r: light.r * k, g: light.g * k, b: light.b * k, a: 1.0 } }
-            let a = (if lamp { 1.0 } else if way.skin == POLAR && !list { 0.0 } else if way.skin == POLAR { 0.85 } else { 0.6 }) * far
+            let a = (if lamp { 1.0 } else if way.light() { 0.12 } else if way.skin == POLAR && !way.glass { if list { 0.85 } else { 0.0 } } else if way.skin > 0 && way.glass { if list { 0.35 } else { 0.12 } } else { 0.6 }) * far
             v.rect("light", ui.Box { h: px(if lamp { 340.0 } else { 420.0 }), style: v.style(ui.Style { gradient: .Some(ui.Gradient { from: light.with_alpha(a), to: light.with_alpha(0.0), vertical: true }) }) })
         } else if far > 0.0 {
             // In three pieces, so that it dies away and doesn't end.
@@ -134,7 +134,7 @@ fn draw_scrollbar(mut v: ui.View<Msg>, way: Way, rolling: bool, off: f32, all: f
 /// Back, on, and the search field in the middle; under it the name of a list whose head has gone by.
 fn draw_top(mut v: ui.View<Msg>, look: Look, s: State, off: f32, light: ui.Color) {
     let list = s.place is .List(_)
-    let strips = s.skin_now() == POLAR
+    let strips = s.skin_now() == POLAR && !s.is_glass()
     let tint = if strips { ui.Color.clear() } else if s.floats() { s.under(s.side_w() + s.main_w() * 0.5, 30.0) } else { mix(s.ink(s.hue(BACK)), light, 0.30 * SKINS[s.skin_now()].glow) }
     if s.sticks() && s.open_list() is .Some(l) {
         // It fades in as the big button goes under the strip.

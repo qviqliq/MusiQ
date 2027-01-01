@@ -594,7 +594,7 @@ test "a command is found in both languages" {
 }
 
 test "words on the glass can be read, whatever the cover and the colours that were chosen" {
-    let pictures: Vec<Vec<u8>> = [few_of(0xffffff), few_of(0xffff00), few_of(0x000000), few_of(THEMES[5].main)]
+    let pictures: Vec<Vec<u8>> = [few_of(0xffffff), few_of(0xffff00), few_of(0x000000), few_of(THEMES[5].main), few_of(SKINS[VINYL].main), few_of(SKINS[POLAR].main), few_of(SKINS[PAPER].main)]
     // Half white, half black.
     pictures.push([if i / 4 % FEW < FEW / 2 { 255u8 } else { 0u8 } for i in 0..FEW * FEW * 4])
     let most: f32 = 0.0
@@ -970,11 +970,35 @@ test "every theme of the window can be read in every colour" {
     } }
 }
 
-test "a theme is chosen with its own colour, stays, and is put away for glass and the visualizer" {
+test "words on the glass of every theme can be read in every colour" {
+    for i in 1..SKINS.len() {
+        let k = SKINS[i]
+        let a = pane_dark(i)
+        let light = i == PAPER
+        // Over the darkest and the brightest light there is, with the sheen, and under what the page's own light adds.
+        let (low, high) = (light_of(k.pane) * a * (if light { 0.88 } else { 1.0 }), laid(laid(GROUND_LIGHT, k.pane, a), 0xffffff, 0.05 * 0.05))
+        assert light || high <= PANE_LIGHT + 0.003
+        for t in 0..THEMES.len() {
+            let w = Way { still: false, k: 1.0, theme: t, skin: i, glass: true }
+            for c in [w.tone(TEXT), w.tone(DIM), w.tone(FAINT), w.tone(0xd9cfd0), w.tone(BRIGHT), w.hue(BRIGHT)] { assert apart(light_of(c), low) >= 4.5 && apart(light_of(c), high) >= 4.5 }
+            assert apart(light_of(w.hue(MARK)), low) >= 3.0 && apart(light_of(w.hue(MARK)), high) >= 3.0
+        }
+        // The names of the song over the columns.
+        if light { continue }
+        let thick: f32 = (if i == PAPER_BAR { 0.2 } else { 0.15 }) * 0.75
+        let w = Way { still: false, k: 1.0, skin: i, glass: true }
+        for c in [k.main, k.last] { assert apart(light_of(w.tone(0xd9cfd0)), laid(high, c, thick)) >= 4.5 }
+        // What floats over words, and the strip at the top, have the pane's colour.
+        let s = State { skin: i, glass: true, tones: [0xffffff, 0xffff00, 0x00ffff] }
+        for x in 0..6u64 { for y in 0..6u64 { assert light_of(s.light_rgb(x.to_f32() / 5.0, y.to_f32() / 5.0)) <= PANE_LIGHT + 0.003 } }
+    }
+}
+
+test "a theme is chosen with its own colour, stays, takes glass on, and is put away for the visualizer" {
     let s = State { w: 1280.0, h: 820.0, glass: true, tones: [1, 2, 3], theme: 5 }
     let cmds = ui.Cmds.new<Msg>()
     on(mut s, .SkinTo(VINYL), mut cmds)
-    assert s.skin == VINYL && s.theme == 0 && !s.glass
+    assert s.skin == VINYL && s.theme == 0 && s.glass
     s.tones = []
     assert s.edge() == 10.0 && s.way().skin == VINYL && s.type_() is .Vinyl && s.way().hue(BLOOD) == 0xf0a63a
     on(mut s, .ThemeTo(5), mut cmds)
@@ -984,8 +1008,9 @@ test "a theme is chosen with its own colour, stays, and is put away for glass an
     s.stage = false
     s.glass = true
     s.tones = [1, 2, 3]
-    assert s.way().skin == 0 && s.edge() == 8.0 && !(s.type_() is .Vinyl)
+    assert s.way().skin == VINYL && s.way().glass && s.edge() == 10.0 && s.type_() is .Vinyl
     on(mut s, .SkinTo(PAPER), mut cmds)
+    assert s.edge() == 8.0 && s.way().light() && s.bar().glass && s.bar().skin == PAPER_BAR
     s.tones = []
     assert s.edge() == 0.0 && s.way().light() && s.bar().skin == PAPER_BAR && !s.bar().light()
     on(mut s, .SkinTo(SKINS_SHOWN), mut cmds)

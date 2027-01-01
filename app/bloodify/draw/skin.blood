@@ -1,6 +1,6 @@
 /// The themes of the whole window: its ground, its panels, its words and its forms. The first is MusiQ as it always was. What
 /// `draw` says with the colours of `kit.blood` goes through `Way.ink`, `Way.white` and `Way.hue`, which answer with what
-/// stands in their place in the theme. Glass and the visualizer are always as in the first one.
+/// stands in their place in the theme. Glass takes the theme's colours on; the visualizer is always as in the first one.
 namespace bloodify
 
 pub struct Skin {
@@ -37,6 +37,8 @@ pub struct Skin {
     round: f32 = 0.0
     /// How much rounder than in the first theme pictures and rows are.
     curve: f32 = 1.0
+    /// What its panes of glass are coloured with.
+    pane: u32 = 0x000000
 }
 
 const VINYL: u64 = 1
@@ -52,33 +54,35 @@ pub const SKINS: [Skin; 5] = [
     Skin {
         key: "Vinyl", ground: 0x120e0c, page: 0x201a16, side: 0x201a17, bar: 0x2a221c, raised: 0x2c241e, tile: 0x332920
         text: 0xf6ead8, soft: 0xe4d6c0, dim: 0xb9a78f, faint: 0xa5937d, off: 0x5c4f43, trouble: 0xff8a73
-        main: 0xf0a63a, bright: 0xf5b452, on: 0x221505, last: 0xd9662b, veil: 0xffe9cc, lift: 1.7, edge: 10.0, round: 16.0, curve: 1.35
+        main: 0xf0a63a, bright: 0xf5b452, on: 0x221505, last: 0xd9662b, veil: 0xffe9cc, lift: 1.7, edge: 10.0, round: 16.0, curve: 1.35, pane: 0x3f2a14
     }
     Skin {
         key: "Polar night", ground: 0x07111f, page: 0x07111e, side: 0x141e2d, bar: 0x14263a, raised: 0x13233a, tile: 0x1c2c42
         text: 0xeef7ff, soft: 0xd3e2ee, dim: 0xa9bed0, faint: 0xa0b4c6, off: 0x43566b, trouble: 0xff8d9b
-        main: 0x5ff0c0, bright: 0x84f5d0, on: 0x03241c, last: 0x6c8cff, veil: 0xfafdff, lift: 1.7, edge: 10.0, round: 22.0, curve: 2.0
+        main: 0x5ff0c0, bright: 0x84f5d0, on: 0x03241c, last: 0x6c8cff, veil: 0xfafdff, lift: 1.7, edge: 10.0, round: 22.0, curve: 2.0, pane: 0x0b3048
     }
     Skin {
         key: "Light day", ground: 0xe6e9ee, page: 0xfffffd, side: 0xf3f5f8, bar: 0x14171c, raised: 0xfffffc, tile: 0xdfe3e9
         text: 0x14171c, soft: 0x3d444e, dim: 0x525a66, faint: 0x5f6874, off: 0xb4bbc6, trouble: 0xc9152c
-        main: 0xe5233b, bright: 0xc9152c, on: 0xfffffe, last: 0xff9a5a, veil: 0x14171d, lift: 1.25, glow: 0.2, shade: 0.45, curve: 0.75
+        main: 0xe5233b, bright: 0xc9152c, on: 0xfffffe, last: 0xff9a5a, veil: 0x14171d, lift: 1.25, glow: 0.2, shade: 0.45, curve: 0.75, pane: 0xfffffd
     }
     Skin {
         key: "", ground: 0x14171c, page: 0x14171c, side: 0x14171c, bar: 0x14171c, raised: 0x1d2128, tile: 0x2a2f38
         text: 0xfffffe, soft: 0xdde1e8, dim: 0xaab2bf, faint: 0x929ba8, off: 0x4a515c, trouble: 0xff6b7d
-        main: 0xe5233b, bright: 0xff4d62, on: 0xfffffe, last: 0xff9a5a, lift: 1.5, curve: 0.75
+        main: 0xe5233b, bright: 0xff4d62, on: 0xfffffe, last: 0xff9a5a, lift: 1.5, curve: 0.75, pane: 0x0f1218
     }
 ]
 pub fn skin_of(key: str) -> u64 { if key.is_empty() { 0 } else { SKINS.find_index({ x => x.key == key }) ?? 0 } }
 
-/// The theme the window is in now: on glass and in the visualizer the first.
-fn State.skin_now(s: State) -> u64 { if s.stage || s.is_glass() { 0 } else { s.skin } }
+/// The theme the window is in now: in the visualizer the first.
+fn State.skin_now(s: State) -> u64 { if s.stage { 0 } else { s.skin } }
 /// The way of the player, which is dark in the light theme too.
 fn State.bar(s: State) -> Way {
     let w = s.way()
     if w.skin == PAPER { Way { skin: PAPER_BAR, ..w } } else { w }
 }
+/// The colour that lights the glass where there is no cover.
+fn State.own_light(s: State) -> u32 { if s.skin_now() > 0 { s.way().hue(BLOOD) } else { THEMES[s.theme].main } }
 /// Whether panels float, as glass does, with the ground between them.
 pub fn State.floats(s: State) -> bool { s.edge() > 0.0 }
 
@@ -88,18 +92,20 @@ fn Way.tone(w: Way, rgb: u32) -> u32 {
     let k = SKINS[w.skin]
     match rgb {
         TEXT | 0xffffff => k.text
-        DIM | 0xb9adaf => k.dim
-        0xd9cfd0 | 0xc9bfc1 | 0xd3c9cb | 0xd8cfd0 => k.soft
-        FAINT => k.faint
+        DIM | 0xb9adaf => w.on_glass(k.dim)
+        0xd9cfd0 | 0xc9bfc1 | 0xd3c9cb | 0xd8cfd0 => w.on_glass(k.soft)
+        FAINT => w.on_glass(k.faint)
         0x4a4143 => k.off
         BACK => k.page
         0x070505 | 0x0e0a0b => k.side
         0x181213 | 0x2b2224 => k.raised
         0x120d0e | 0x1d1617 | 0x211a1b => k.tile
-        BRIGHT => k.trouble
+        BRIGHT => w.on_glass(k.trouble)
         _ => rgb
     }
 }
+/// A colour of words as it can be read on a pane of glass too: lighter, and darker in the light theme.
+fn Way.on_glass(w: Way, rgb: u32) -> u32 { if !w.glass { rgb } else if w.light() { lowered(rgb, WORDS_DARK) } else { lifted(rgb, WORDS_LIGHT) } }
 fn Way.ink(w: Way, rgb: u32, a: f32 = 1.0) -> ui.Color { ink(w.tone(rgb), a) }
 fn Way.type_of(w: Way, size: f32, face: u8, rgb: u32) -> ui.Style { type_of(size, face, w.tone(rgb)) }
 /// A thin layer that lifts what it lies on: white, and nearly black on a light page.
@@ -141,8 +147,8 @@ fn Way.skin_hue(w: Way, rgb: u32) -> u32 {
     let bright = if w.own() { k.bright } else if w.light() { mixed_rgb(t.main, 0x000000, 0.12) } else { lifted(t.bright, 0.32) }
     match rgb {
         BLOOD => main
-        BRIGHT => bright
-        MARK => if w.light() { main } else { bright }
+        BRIGHT => w.on_glass(bright)
+        MARK => if w.light() { main } else { w.on_glass(bright) }
         // The light of a page that has no cover.
         0x4a0d18 | 0x8a0a1e if w.light() => main
         0x3a0711 if w.light() => mixed_rgb(main, 0xfffffd, 0.86)
@@ -229,7 +235,7 @@ pub const SKIN_ROW: f32 = 68.0 + SKINS_H + 14.0
 fn draw_skin(mut v: ui.View<Msg>, s: State, i: u64) {
     let k = SKINS[i]
     let bar = if i == PAPER { SKINS[PAPER_BAR] } else { k }
-    let on = s.skin == i && !s.glass
+    let on = s.skin == i
     let way = s.way()
     v.stack("b", ui.Box { h: px(78.0) }) { v =>
         unseen(mut v, "b", s.t(k.key), ui.Style { radius: 12.0, bg: .Some(if on { way.ink(way.hue(MARK)) } else { way.white(0.12) }), hover_bg: .Some(if on { way.ink(way.hue(MARK)) } else { way.white(0.30) }) }, .SkinTo(i))

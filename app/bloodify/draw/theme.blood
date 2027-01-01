@@ -52,6 +52,18 @@ fn lifted(rgb: u32, least: f32) -> u32 {
     out
 }
 
+/// `rgb` with as much black in it as makes it `most` bright.
+fn lowered(rgb: u32, most: f32) -> u32 {
+    let light = light_of(rgb)
+    if light <= most { return rgb }
+    let out = rgb
+    for i in 1..21u64 {
+        if light_of(out) <= most { break }
+        out = mixed_rgb(rgb, 0x000000, i.to_f32() / 20.0)
+    }
+    out
+}
+
 /// What a colour that is written for blood is in the theme that was chosen. On glass, which is lighter than the page's
 /// black, words and signs are lighter too.
 fn Way.hue(w: Way, rgb: u32) -> u32 {

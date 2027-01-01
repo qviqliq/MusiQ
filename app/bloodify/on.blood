@@ -263,10 +263,9 @@ priv fn State.happen(mut s: State, move m: Msg, mut cmds: ui.Cmds<Msg>) {
         }
         .GlassOn => s.glass = !s.glass
         .SkinTo(i) => if i < SKINS_SHOWN {
-            // With its own colour, and without the glass that would lie over it.
+            // With its own colour; glass stays if it is on.
             s.skin = i
             s.theme = 0
-            s.glass = false
         }
         .ThemeTo(i) => if i < THEMES.len() { s.theme = i }
         .ToTray => s.to_tray = !s.to_tray

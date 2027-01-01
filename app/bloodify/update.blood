@@ -2,7 +2,7 @@
 namespace bloodify
 
 /// This version. `setup/build.ps1` reads it from here.
-pub const VERSION: str = "1.3.0"
+pub const VERSION: str = "1.3.1"
 const LATEST: str = "https://api.github.com/repos/qviqliq/MusiQ/releases/latest"
 const RELEASES: str = "https://github.com/qviqliq/MusiQ/releases/download/"
 

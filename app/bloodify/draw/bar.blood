@@ -85,7 +85,7 @@ fn draw_columns(mut v: ui.View<Msg>, s: State) {
     let n = std.num.max((s.w / COLUMN).to_u64(), 2)
     let each = s.w / n.to_f32()
     // The bright colours of these two would be too much behind the words.
-    let thin: f32 = if b.skin == VINYL || b.skin == POLAR { 0.6 } else if b.skin == PAPER_BAR { 0.8 } else { 1.0 }
+    let thin: f32 = (if b.skin > 0 && b.glass { 0.75 } else { 1.0 }) * if b.skin == VINYL || b.skin == POLAR { 0.6 } else if b.skin == PAPER_BAR { 0.8 } else { 1.0 }
     v.row("columns", ui.Box { h: .Fill, align: .End }) { v =>
         v.decorative()
         for i in 0..n {

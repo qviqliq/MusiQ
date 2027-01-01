@@ -18,7 +18,7 @@ pub enum Type { Serif, SerifGeist, System, Geist, Vinyl }
 pub fn Lang.type_(l: Lang) -> Type { match l { .English => .SerifGeist, .Russian => .Geist } }
 
 /// The type of the window: the theme Vinyl has titles in Georgia, which Windows brings along and which has Cyrillic.
-pub fn State.type_(s: State) -> Type { if s.skin == VINYL && !s.glass { .Vinyl } else { s.lang.type_() } }
+pub fn State.type_(s: State) -> Type { if s.skin == VINYL { .Vinyl } else { s.lang.type_() } }
 
 /// How large titles are in it, against the system's.
 pub fn Type.title_scale(t: Type) -> f32 { match t { .System => 0.8, .Geist => 0.84, .Vinyl => 0.84, _ => 1.06 } }
